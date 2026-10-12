@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="MemoCat" width="160">
+</p>
+
 # MemoCat
 
 桌面宠物备忘录。一只三花猫贴在桌面上：悬停浏览待办，双击打开编辑器，数据写在旁边的 `memos.json`。
