@@ -1,0 +1,25 @@
+# -*- coding: utf-8 -*-
+"""运行路径与界面常量。数据文件落在项目根目录（或 exe 旁边），不落在包目录里。"""
+import os
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+DATA = os.path.join(BASE, "memos.json")
+LOG = os.path.join(BASE, "widget.log")
+HOST = "127.0.0.1"
+# 端口候选：原来固定用 8765，但本机 E:\Apps\报销工作台\server.py 也占着 8765。
+# Windows 上 SO_REUSEADDR 允许两个程序同时绑定同一端口、连接归谁不确定，
+# 于是"打开编辑"有时会打开成别的应用。改用不常见的高位端口，并留几个备选，
+# 启动时取第一个能独占绑定的。
+PORT_CANDS = [18765, 18766, 18767, 18768]
+
+CAT_W, CAT_H = 113, 117
+PANEL_W, PANEL_H = 352, 440
+# 便利贴纸面四周留给投影的透明边距（窗口 = 纸面 + 2*NOTE_PAD）
+NOTE_PAD = 14
+U_NAMES = ["紧急", "重要", "一般", "可延后"]
+U_COLORS = ["#dc2626", "#ea580c", "#0f766e", "#6b7280"]

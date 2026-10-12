@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-page-node-id="SHMMRxWawNxsdshbDvp6Sw">
+<head data-page-node-id="E9MtsEEQQTzVG9xUfLiGIN">
+<meta charset="UTF-8" data-page-node-id="oabiiSTqLSvp3Xj9VUnQpC">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="2wulA8FT0sQNbWmIcIW5NF">
+<title>突发备忘录 · Urgency Memo</title>
+<style>
+  :root {
+    --bg: #faf9f5;
+    --card: #ffffff;
+    --border: #e8e6dc;
+    --mid: #b0aea5;
+    --ink: #1f1e1a;
+    --ink-2: #57554c;
+    --accent: #d97757;
+    --accent-soft: #fbeee8;
+    --p0: #dc2626;   --p0-soft: #fdecec;
+    --p1: #ea580c;   --p1-soft: #fdf0e7;
+    --p2: #0f766e;   --p2-soft: #e6f2f0;
+    --p3: #6b7280;   --p3-soft: #f1f2f4;
+    --ok: #788c5d;   --ok-soft: #eef2e8;
+    --shadow-sm: 0 1px 2px rgb(31 30 26 / 0.06);
+    --shadow-md: 0 6px 18px -6px rgb(31 30 26 / 0.12);
+    --radius: 14px;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { font-size: 15px; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    min-height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; cursor: pointer; border: none; background: none; }
+  input, select, textarea { font-family: inherit; font-size: 0.95rem; color: var(--ink); }
+  ::selection { background: var(--accent-soft); }
+
+  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 20px 80px; }
+
+  /* ===== Header ===== */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark {
+    width: 42px; height: 42px; border-radius: 12px;
+    background: var(--accent); display: grid; place-items: center;
+    box-shadow: var(--shadow-sm);
+  }
+  .brand-mark svg { width: 22px; height: 22px; stroke: #fff; }
+  .brand h1 { font-size: 1.25rem; letter-spacing: -0.02em; }
+  .brand p { font-size: 0.78rem; color: var(--mid); }
+  .head-actions { display: flex; gap: 8px; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 9px 16px; border-radius: 10px; font-size: 0.88rem; font-weight: 500;
+    transition: all 0.15s var(--ease);
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-ghost { color: var(--ink-2); border: 1px solid var(--border); background: var(--card); }
+  .btn-ghost:hover { border-color: var(--mid); }
+  .btn-ghost.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .btn-primary { background: var(--accent); color: #fff; box-shadow: var(--shadow-sm); }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ===== Quick add ===== */
+  .quickadd {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow-sm);
+  }
+  .qa-row { display: flex; gap: 10px; align-items: center; }
+  .qa-row input[type="text"] {
+    flex: 1; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--bg); outline: none; transition: border-color .15s;
+  }
+  .qa-row input[type="text"]:focus { border-color: var(--accent); }
+  .qa-more { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 0.72rem; color: var(--mid); font-weight: 500; }
+  .field input, .field select, .field textarea {
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px;
+    background: var(--bg); outline: none;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+  .urgency-pick { display: flex; gap: 6px; }
+  .urgency-pick button {
+    padding: 8px 13px; border-radius: 9px; font-size: 0.82rem; font-weight: 500;
+    border: 1px solid var(--border); background: var(--bg); color: var(--ink-2);
+    transition: all .15s var(--ease);
+  }
+  .urgency-pick button:active { transform: scale(0.95); }
+  .urgency-pick button[data-u="0"].on { background: var(--p0-soft); border-color: var(--p0); color: var(--p0); font-weight: 600; }
+  .urgency-pick button[data-u="1"].on { background: var(--p1-soft); border-color: var(--p1); color: var(--p1); font-weight: 600; }
+  .urgency-pick button[data-u="2"].on { background: var(--p2-soft); border-color: var(--p2); color: var(--p2); font-weight: 600; }
+  .urgency-pick button[data-u="3"].on { background: var(--p3-soft); border-color: var(--p3); color: var(--p3); font-weight: 600; }
+  .qa-note { width: 100%; margin-top: 10px; }
+  .qa-note textarea { width: 100%; resize: vertical; min-height: 40px; }
+
+  /* ===== Toolbar ===== */
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 18px 0 12px; }
+  .chip {
+    padding: 6px 13px; border-radius: 999px; font-size: 0.8rem;
+    border: 1px solid var(--border); background: var(--card); color: var(--ink-2);
+    transition: all .15s var(--ease);
+  }
+  .chip:hover { border-color: var(--mid); }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .chip .n { opacity: 0.55; margin-left: 3px; font-size: 0.72rem; }
+  .toolbar .spacer { flex: 1; }
+  .sortsel { font-size: 0.8rem; padding: 6px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); outline: none; }
+  .check-line { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--ink-2); }
+
+  /* ===== Stats ===== */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  .stat {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 14px; box-shadow: var(--shadow-sm); display: flex; align-items: center; gap: 10px;
+  }
+  .stat .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .stat b { font-size: 1.25rem; letter-spacing: -0.03em; }
+  .stat span { font-size: 0.74rem; color: var(--mid); display: block; }
+
+  /* ===== List ===== */
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .item {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px 14px 14px; display: flex; gap: 12px; align-items: flex-start;
+    box-shadow: var(--shadow-sm); position: relative; overflow: hidden;
+    transition: transform .2s var(--ease), box-shadow .2s var(--ease), opacity .3s;
+    animation: pop .35s var(--ease) both;
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(8px); } }
+  .item:hover { box-shadow: var(--shadow-md); }
+  .item::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
+  .item[data-u="0"]::before { background: var(--p0); }
+  .item[data-u="1"]::before { background: var(--p1); }
+  .item[data-u="2"]::before { background: var(--p2); }
+  .item[data-u="3"]::before { background: var(--p3); }
+  .item.done { opacity: 0.45; }
+  .item.done .it-title { text-decoration: line-through; color: var(--mid); }
+  .item.flash { animation: flash 1s ease 3; }
+  @keyframes flash { 50% { background: var(--accent-soft); } }
+
+  .ck {
+    width: 21px; height: 21px; border-radius: 7px; border: 1.5px solid var(--mid);
+    flex-shrink: 0; margin-top: 2px; display: grid; place-items: center; transition: all .15s;
+  }
+  .ck:hover { border-color: var(--accent); }
+  .ck svg { width: 12px; height: 12px; stroke: #fff; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+  .item.done .ck { background: var(--ok); border-color: var(--ok); }
+  .item.done .ck svg { opacity: 1; }
+
+  .it-body { flex: 1; min-width: 0; }
+  .it-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .it-title { font-weight: 600; font-size: 0.98rem; letter-spacing: -0.01em; word-break: break-all; }
+  .tag { font-size: 0.68rem; padding: 2.5px 9px; border-radius: 999px; font-weight: 500; white-space: nowrap; }
+  .tag-cat { background: var(--bg); border: 1px solid var(--border); color: var(--ink-2); }
+  .tag-u0 { background: var(--p0-soft); color: var(--p0); }
+  .tag-u1 { background: var(--p1-soft); color: var(--p1); }
+  .tag-u2 { background: var(--p2-soft); color: var(--p2); }
+  .tag-u3 { background: var(--p3-soft); color: var(--p3); }
+  .it-note { font-size: 0.84rem; color: var(--ink-2); margin-top: 5px; line-height: 1.55; word-break: break-all; white-space: pre-wrap; }
+  .it-meta { display: flex; gap: 10px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .it-time { font-size: 0.74rem; color: var(--mid); display: inline-flex; align-items: center; gap: 5px; }
+  .it-time svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+  .due { font-size: 0.72rem; font-weight: 600; padding: 2.5px 9px; border-radius: 999px; }
+  .due-over { background: var(--p0-soft); color: var(--p0); }
+  .due-soon { background: var(--p1-soft); color: var(--p1); }
+  .due-ok { background: var(--p3-soft); color: var(--ink-2); }
+  .it-acts { display: flex; gap: 2px; flex-shrink: 0; }
+  .icon-btn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--mid); transition: all .15s; }
+  .icon-btn:hover { background: var(--bg); color: var(--ink); }
+  .icon-btn.del:hover { background: var(--p0-soft); color: var(--p0); }
+  .icon-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .empty { text-align: center; padding: 60px 20px; color: var(--mid); }
+  .empty svg { width: 52px; height: 52px; stroke: var(--border); fill: none; stroke-width: 1.5; margin-bottom: 12px; }
+  .empty p { font-size: 0.9rem; }
+
+  /* ===== Modal ===== */
+  .mask { position: fixed; inset: 0; background: rgb(31 30 26 / 0.35); display: none; place-items: center; z-index: 50; backdrop-filter: blur(3px); }
+  .mask.show { display: grid; }
+  .modal { background: var(--card); border-radius: 18px; padding: 22px; width: min(480px, calc(100vw - 40px)); box-shadow: var(--shadow-md); }
+  .modal h3 { font-size: 1.05rem; margin-bottom: 16px; letter-spacing: -0.02em; }
+  .modal .field { margin-bottom: 12px; }
+  .modal input, .modal select, .modal textarea { width: 100%; }
+  .modal textarea { resize: vertical; min-height: 70px; }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+
+  /* ===== Toast ===== */
+  .toasts { position: fixed; right: 18px; bottom: 18px; z-index: 100; display: flex; flex-direction: column; gap: 10px; max-width: 340px; }
+  .toast {
+    background: var(--ink); color: #fff; border-radius: 12px; padding: 13px 16px;
+    font-size: 0.86rem; box-shadow: var(--shadow-md); display: flex; gap: 10px; align-items: flex-start;
+    animation: slidein .3s var(--ease); line-height: 1.5;
+  }
+  .toast svg { width: 17px; height: 17px; stroke: var(--accent); fill: none; stroke-width: 2; stroke-linecap: round; flex-shrink: 0; margin-top: 1px; }
+  .toast b { display: block; }
+  .toast .t-close { color: #fff8; margin-left: 4px; font-size: 1rem; }
+  @keyframes slidein { from { opacity: 0; transform: translateX(20px); } }
+
+  @media (max-width: 640px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .qa-row { flex-direction: column; align-items: stretch; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body data-page-node-id="6Bixl8QYk8aCy63LPfqdh8">
+<div class="wrap" data-page-node-id="HgSy8rRupURAqbxG7o6LxR">
+  <header data-page-node-id="YhwgqWcRRuHepFWLVHi4mQ">
+    <div class="brand" data-page-node-id="3APh21c8SwNOJceyuOO8Vq">
+      <div class="brand-mark" data-page-node-id="fgq5J3ek2gYBNCqSeSD8Jk">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="THkU7a4ogrgBXdBCuaAsdG"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z" data-page-node-id="z6CnI0WjJtt9ZGChlibAyw"/></svg>
+      </div>
+      <div data-page-node-id="X73MlEEFPf4H4pMQWCULHe">
+        <h1 data-page-node-id="OQBTzR9zClxY4nHvj5vDgG">突发备忘录</h1>
+        <p data-page-node-id="EFvOblaEVZVXogQPm37O54">分类记录 · 紧急排序 · 到点提醒</p>
+      </div>
+    </div>
+    <div class="head-actions" data-page-node-id="YwnjBaFPe49ukEQlqsPon0">
+      <button class="btn btn-ghost" id="notifyBtn" title="开启浏览器桌面通知" data-page-node-id="5xqTF9WbSr0y3hvdqf0x5i">
+        <svg viewBox="0 0 24 24" data-page-node-id="PiOzTdqUGCZhy7JEKRIH3I"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" data-page-node-id="8ezquFeT6htw8qAHDvI18G"/><path d="M13.7 21a2 2 0 0 1-3.4 0" data-page-node-id="3sGtCN5D11WU8BtETlQQYV"/></svg>
+        <span id="notifyText" data-page-node-id="fRCLLTnnnIde3KjXF9F3Lm">开启提醒</span>
+      </button>
+      <button class="btn btn-primary" id="openAdd" data-page-node-id="8soS8eQXUCAD1AbPG0CC2K">
+        <svg viewBox="0 0 24 24" data-page-node-id="gOgK9BQaEMYUrheJV9nEmE"><path d="M12 5v14M5 12h14" data-page-node-id="WZyjZZD3HHFd4gK8H2R2v5"/></svg>
+        新建事件
+      </button>
+    </div>
+  </header>
+
+  <!-- 快速添加 -->
+  <section class="quickadd" data-page-node-id="KFBJ7VNKVK642aCq0obEVU">
+    <div class="qa-row" data-page-node-id="YNh8tU75iKWdPKJWZl1aUI">
+      <input type="text" id="qaTitle" placeholder="突发事项来了？一句话记下来，回车即可保存…" maxlength="100" data-page-node-id="260rmb2nsaxovDTz5WCPHs">
+      <button class="btn btn-primary" id="qaSave" style="flex-shrink:0" data-page-node-id="lEJKFtC0x75Bv3xTDVyxT6">
+        <svg viewBox="0 0 24 24" data-page-node-id="eZYG9lXUjyfbdlSrg3X71J"><path d="M12 5v14M5 12h14" data-page-node-id="mSTACRmXZDSqeODYfvvp7P"/></svg>记下
+      </button>
+    </div>
+    <div class="qa-more" data-page-node-id="SXGNaZZYIcgM00j8paVkzt">
+      <div class="field" data-page-node-id="79Ju2YE5yTzQANq5PoVngC">
+        <label data-page-node-id="CQWXkxBWmu0DcRHhewshD8">紧急程度</label>
+        <div class="urgency-pick" id="qaUrgency" data-page-node-id="PyBUXahbfYGu8rvwqJMcV6">
+          <button data-u="0" data-page-node-id="Ik8fAhLGPH9anCseq1sNwC">紧急</button>
+          <button data-u="1" data-page-node-id="uyKACO6PFOYj5bW7cjccik">重要</button>
+          <button data-u="2" class="on" data-page-node-id="UrvohzCNnrBX2vrECGScgL">一般</button>
+          <button data-u="3" data-page-node-id="5dlOZ9QH39tpwFPt0Dcvtk">可延后</button>
+        </div>
+      </div>
+      <div class="field" data-page-node-id="JCbH97DcEXkqsY9N5X28xZ">
+        <label data-page-node-id="tBof2U4nNxoS13xjtY2DAJ">分类</label>
+        <select id="qaCat" data-page-node-id="YEPNSTi5ri9dZbeIWKT2G0"></select>
+      </div>
+      <div class="field" data-page-node-id="1yFI1lxnBSjkRW9qp0ovvN">
+        <label data-page-node-id="r0qTsSotyPbLeqrvs7PqTO">提醒时间（可选）</label>
+        <input type="datetime-local" id="qaTime" data-page-node-id="peb6vUCvTDjcgpThlSNNbY">
+      </div>
+    </div>
+  </section>
+
+  <!-- 统计 -->
+  <section class="stats" id="stats" data-page-node-id="7yTFO0DrdY28fFyrBRBhzS"></section>
+
+  <!-- 筛选工具栏 -->
+  <section class="toolbar" data-page-node-id="TNZ1UWRuYSsnSJ94qdvE9F">
+    <div id="catChips" style="display:flex;gap:8px;flex-wrap:wrap;" data-page-node-id="btzxsz6fACrIxLHBSMY82i"></div>
+    <div class="spacer" data-page-node-id="MBDqXezjs3CzfoVS07jvh0"></div>
+    <label class="check-line" data-page-node-id="8oym159VVqYFwnhQnBqprX"><input type="checkbox" id="hideDone" data-page-node-id="RP6si5ug4OH5kI0hxNrAq2"> 隐藏已完成</label>
+    <select class="sortsel" id="sortSel" data-page-node-id="dSftUivShRD78OeeKMHD5h">
+      <option value="urgency" data-page-node-id="PghkAsAg8eNBJxtdZpPw2r">排序：紧急优先</option>
+      <option value="time" data-page-node-id="eCplSp9DROiVW3wFRZaObF">排序：时间优先</option>
+      <option value="created" data-page-node-id="CuDCNAAGWeMIkI1OxyZ83q">排序：最新添加</option>
+    </select>
+  </section>
+
+  <!-- 事件列表 -->
+  <section class="list" id="list" data-page-node-id="2gL4uA6YwV5VfqDXK1yFRI"></section>
+</div>
+
+<!-- 编辑弹窗 -->
+<div class="mask" id="mask" data-page-node-id="WTruiyOvoPDDs70ZyJVzbg">
+  <div class="modal" data-page-node-id="WbEmCkVqTp7eveeyTRGBGb">
+    <h3 data-page-node-id="Yiuvo81J054Z6NJF5DfgE9">编辑事件</h3>
+    <div class="field" data-page-node-id="1zXpAuOj5UI0TDvPLH2f72"><label data-page-node-id="g0qBtp3wftVGUsGO1tCcXk">标题</label><input type="text" id="mTitle" maxlength="100" data-page-node-id="Dv3FntJahdwZboGMclgO49"></div>
+    <div class="field" data-page-node-id="IKVZ7GmYel1vHAUAKemBm5"><label data-page-node-id="93y2Z93xxzYBCXNbZtk1xI">备注</label><textarea id="mNote" maxlength="500"></textarea></div>
+    <div class="field" data-page-node-id="GVWtmEJc1e5w8C3jrepZOx"><label data-page-node-id="wqpN0qZnPVKSvvelUmlIEf">分类</label><select id="mCat" data-page-node-id="hkrQapxM335uZNAkhcBbER"></select></div>
+    <div class="field" data-page-node-id="F13EucvK5h9dZ8I7Xtckwc"><label data-page-node-id="bAF86JO4zzpj4nABUfgwdk">紧急程度</label>
+      <div class="urgency-pick" id="mUrgency" data-page-node-id="U6aAgCqMeezYlV5DHSTvRY">
+        <button data-u="0" data-page-node-id="WNhI9gI7oJ3mocuCuT3Fzc">紧急</button><button data-u="1" data-page-node-id="DQXLi0GoNAn4DNrwASWBUU">重要</button><button data-u="2" data-page-node-id="lImX2iBDgi6kZxhaMiOtA1">一般</button><button data-u="3" data-page-node-id="kiE7iuXlg8z7Zj7RSStOIc">可延后</button>
+      </div>
+    </div>
+    <div class="field" data-page-node-id="hUviy9mAIEy7wH8xoV1sZO"><label data-page-node-id="ij4Zmn6vQSYYDjLuOqUeP4">提醒时间（可选）</label><input type="datetime-local" id="mTime" data-page-node-id="SvUz8qNM3BCFW825sFeFKD"></div>
+    <div class="modal-foot" data-page-node-id="qYKSWa24so7xmBgF2tyGjS">
+      <button class="btn btn-ghost" id="mCancel" data-page-node-id="t4IAelDhkepNxsaH9U2pNm">取消</button>
+      <button class="btn btn-primary" id="mSave" data-page-node-id="Q9Er5VIHamaG010CAirOhz">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" data-page-node-id="8ez3zzdXQa0N7IY7sP7B1a"></div>
+
+<script>
+"use strict";
+/* ================= 数据层 ================= */
+const DEFAULT_CATS = ["工作", "财务记账", "生活", "小说创作", "其他"];
+const U_INFO = [
+  { name: "紧急",  color: "var(--p0)" },
+  { name: "重要",  color: "var(--p1)" },
+  { name: "一般",  color: "var(--p2)" },
+  { name: "可延后", color: "var(--p3)" },
+];
+const LS_ITEMS = "memo.items.v1";
+const LS_CATS  = "memo.cats.v1";
+const USE_API  = location.protocol.startsWith("http"); /* 由悬浮球内置服务打开时，与悬浮球共享同一份数据 */
+let apiOnline  = USE_API;
+
+let items = [];
+let cats = [];
+let filterCat = "all";
+let editingId = null;
+let qaUrgencyVal = 2;
+let mUrgencyVal = 2;
+
+async function load() {
+  if (USE_API) {
+    try {
+      const r = await fetch("/api/memos", { cache: "no-store" });
+      if (!r.ok) throw new Error("api");
+      const d = await r.json();
+      items = Array.isArray(d.items) ? d.items : [];
+      cats = Array.isArray(d.cats) && d.cats.length ? d.cats : [...DEFAULT_CATS];
+      return;
+    } catch (e) { apiOnline = false; }
+  }
+  try { items = JSON.parse(localStorage.getItem(LS_ITEMS)) || []; } catch { items = []; }
+  try {
+    const c = JSON.parse(localStorage.getItem(LS_CATS));
+    cats = Array.isArray(c) && c.length ? c : [...DEFAULT_CATS];
+  } catch { cats = [...DEFAULT_CATS]; }
+}
+function save() {
+  if (USE_API && apiOnline) {
+    fetch("/api/memos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items, cats }),
+    }).catch(() => {});
+  }
+  try {
+    localStorage.setItem(LS_ITEMS, JSON.stringify(items));
+    localStorage.setItem(LS_CATS, JSON.stringify(cats));
+  } catch {}
+}
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+/* ================= 工具 ================= */
+function fmtTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
+function dueState(iso) {
+  if (!iso) return null;
+  const diff = new Date(iso) - Date.now();
+  if (diff < 0) return { cls: "due-over", label: "已到期" };
+  if (diff < 30 * 60000) return { cls: "due-soon", label: diff < 60000 ? "不到 1 分钟" : Math.round(diff / 60000) + " 分钟后到期" };
+  if (diff < 24 * 3600000) return { cls: "due-ok", label: "剩 " + Math.round(diff / 3600000) + " 小时" };
+  return { cls: "due-ok", label: "剩 " + Math.round(diff / 86400000) + " 天" };
+}
+function toast(title, msg) {
+  const box = document.getElementById("toasts");
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/></svg><div style="flex:1"><b>${esc(title)}</b>${esc(msg)}</div><span class="t-close">×</span>`;
+  el.querySelector(".t-close").onclick = () => el.remove();
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 8000);
+}
+let audioCtx = null;
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime;
+    [880, 660].forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.18, t + i * 0.28);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.28 + 0.25);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t + i * 0.28); o.stop(t + i * 0.28 + 0.26);
+    });
+  } catch {}
+}
+
+/* ================= 渲染 ================= */
+function catOptions(sel) {
+  return cats.map(c => `<option value="${esc(c)}" ${c === sel ? "selected" : ""}>${esc(c)}</option>`).join("");
+}
+
+function renderCats() {
+  document.getElementById("qaCat").innerHTML = catOptions();
+  const counts = { all: items.length };
+  cats.forEach(c => counts[c] = items.filter(i => i.cat === c).length);
+  const chips = ["all", ...cats].map(c => {
+    const label = c === "all" ? "全部" : esc(c);
+    return `<button class="chip ${filterCat === c ? "on" : ""}" data-cat="${esc(c)}">${label}<span class="n">${counts[c] ?? 0}</span></button>`;
+  }).join("");
+  document.getElementById("catChips").innerHTML = chips;
+  document.querySelectorAll("#catChips .chip").forEach(b =>
+    b.onclick = () => { filterCat = b.dataset.cat; renderAll(); });
+}
+
+function renderStats() {
+  const active = items.filter(i => !i.done);
+  document.getElementById("stats").innerHTML = U_INFO.map((u, idx) => {
+    const n = active.filter(i => i.urgency === idx).length;
+    return `<div class="stat"><span class="dot" style="background:${u.color}"></span><div><b>${n}</b><span>${u.name}</span></div></div>`;
+  }).join("");
+}
+
+function visibleItems() {
+  let arr = items.filter(i => filterCat === "all" || i.cat === filterCat);
+  if (document.getElementById("hideDone").checked) arr = arr.filter(i => !i.done);
+  const sort = document.getElementById("sortSel").value;
+  arr.sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    if (sort === "urgency") return a.urgency - b.urgency || (a.remindAt || "9").localeCompare(b.remindAt || "9") || b.created - a.created;
+    if (sort === "time") return (a.remindAt || "9").localeCompare(b.remindAt || "9") || a.urgency - b.urgency;
+    return b.created - a.created;
+  });
+  return arr;
+}
+
+function renderList() {
+  const list = document.getElementById("list");
+  const arr = visibleItems();
+  if (!arr.length) {
+    list.innerHTML = `<div class="empty"><svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><p>这里空空的。突发事项来了，就在上方一句话记下。</p></div>`;
+    return;
+  }
+  list.innerHTML = arr.map(it => {
+    const u = U_INFO[it.urgency], ds = dueState(it.remindAt);
+    return `<article class="item ${it.done ? "done" : ""}" data-u="${it.urgency}" data-id="${it.id}">
+      <button class="ck" data-act="done" title="标记完成"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></button>
+      <div class="it-body">
+        <div class="it-top">
+          <span class="it-title">${esc(it.title)}</span>
+          <span class="tag tag-u${it.urgency}">${u.name}</span>
+          <span class="tag tag-cat">${esc(it.cat)}</span>
+        </div>
+        ${it.note ? `<p class="it-note">${esc(it.note)}</p>` : ""}
+        <div class="it-meta">
+          ${it.remindAt ? `<span class="it-time"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>${fmtTime(it.remindAt)} 提醒</span>` : ""}
+          ${ds && !it.done ? `<span class="due ${ds.cls}">${ds.label}</span>` : ""}
+          <span class="it-time">${fmtFull(it.created)} 记录</span>
+        </div>
+      </div>
+      <div class="it-acts">
+        <button class="icon-btn" data-act="edit" title="编辑"><svg viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg></button>
+        <button class="icon-btn del" data-act="del" title="删除"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2m1 0-1 14H8L7 6"/></svg></button>
+      </div>
+    </article>`;
+  }).join("");
+  list.querySelectorAll(".item").forEach(el => {
+    const id = el.dataset.id;
+    el.querySelectorAll("[data-act]").forEach(btn => btn.onclick = e => {
+      e.stopPropagation();
+      const act = btn.dataset.act;
+      if (act === "done") toggleDone(id);
+      if (act === "del") delItem(id);
+      if (act === "edit") openEdit(id);
+    });
+  });
+}
+function fmtFull(ts) {
+  const d = new Date(ts), p = n => String(n).padStart(2, "0");
+  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function renderAll() { renderCats(); renderStats(); renderList(); }
+
+/* ================= 操作 ================= */
+function addItem(o) {
+  items.push({ id: uid(), done: false, created: Date.now(), notified: false, ...o });
+  save(); renderAll();
+  if (o.remindAt) setTimeout(checkReminders, 50);
+}
+function toggleDone(id) {
+  const it = items.find(i => i.id === id);
+  if (!it) return;
+  it.done = !it.done;
+  if (it.done) it.notified = true;
+  save(); renderAll();
+}
+function delItem(id) {
+  const it = items.find(i => i.id === id);
+  if (!it) return;
+  if (!confirm(`删除「${it.title}」？`)) return;
+  items = items.filter(i => i.id !== id);
+  save(); renderAll();
+}
+
+/* ================= 编辑弹窗 ================= */
+function openEdit(id) {
+  const it = items.find(i => i.id === id); if (!it) return;
+  editingId = id;
+  document.getElementById("mTitle").value = it.title;
+  document.getElementById("mNote").value = it.note || "";
+  document.getElementById("mCat").innerHTML = catOptions(it.cat);
+  document.getElementById("mTime").value = it.remindAt ? toLocalInput(it.remindAt) : "";
+  setUrgencyPick("mUrgency", it.urgency); mUrgencyVal = it.urgency;
+  document.getElementById("mask").classList.add("show");
+}
+function toLocalInput(iso) {
+  const d = new Date(iso), p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function setUrgencyPick(id, val) {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("on", +b.dataset.u === val));
+}
+["qaUrgency", "mUrgency"].forEach(pid => {
+  document.getElementById(pid).addEventListener("click", e => {
+    const btn = e.target.closest("button"); if (!btn) return;
+    const val = +btn.dataset.u;
+    if (pid === "qaUrgency") { qaUrgencyVal = val; setUrgencyPick("qaUrgency", val); }
+    else { mUrgencyVal = val; setUrgencyPick("mUrgency", val); }
+  });
+});
+document.getElementById("mCancel").onclick = () => document.getElementById("mask").classList.remove("show");
+document.getElementById("mask").addEventListener("click", e => { if (e.target.id === "mask") e.target.classList.remove("show"); });
+document.getElementById("mSave").onclick = () => {
+  const title = document.getElementById("mTitle").value.trim();
+  if (!title) { toast("标题不能为空", "请填写事件标题"); return; }
+  const it = items.find(i => i.id === editingId); if (!it) return;
+  const oldRemind = it.remindAt;
+  it.title = title;
+  it.note = document.getElementById("mNote").value.trim();
+  it.cat = document.getElementById("mCat").value;
+  it.urgency = mUrgencyVal;
+  const t = document.getElementById("mTime").value;
+  it.remindAt = t ? new Date(t).toISOString() : null;
+  if (it.remindAt !== oldRemind) it.notified = false;
+  save(); renderAll();
+  document.getElementById("mask").classList.remove("show");
+  toast("已保存", it.title);
+};
+
+/* ================= 提醒引擎 ================= */
+function checkReminders() {
+  const now = Date.now();
+  let changed = false;
+  items.forEach(it => {
+    if (it.done || !it.remindAt || it.notified) return;
+    const t = new Date(it.remindAt).getTime();
+    if (now >= t) {
+      it.notified = true; changed = true;
+      const label = U_INFO[it.urgency].name;
+      toast(`【${label}】${it.title}`, it.note || "设定的提醒时间已到");
+      beep();
+      if (Notification.permission === "granted") {
+        try {
+          const n = new Notification(`【${label}】${it.title}`, { body: it.note || "设定的提醒时间已到", tag: it.id });
+          n.onclick = () => { window.focus(); n.close(); };
+        } catch {}
+      }
+      const el = document.querySelector(`.item[data-id="${it.id}"]`);
+      if (el) el.classList.add("flash");
+    }
+  });
+  if (changed) { save(); renderList(); }
+}
+setInterval(checkReminders, 20000);
+
+/* 通知权限 */
+function refreshNotifyBtn() {
+  const btn = document.getElementById("notifyText");
+  if (!("Notification" in window)) { btn.textContent = "浏览器不支持"; return; }
+  btn.textContent = Notification.permission === "granted" ? "桌面提醒已开启"
+    : Notification.permission === "denied" ? "提醒被拦截" : "开启提醒";
+}
+document.getElementById("notifyBtn").onclick = async () => {
+  if (!("Notification" in window)) return;
+  if (Notification.permission === "default") {
+    const r = await Notification.requestPermission();
+    refreshNotifyBtn();
+    if (r === "granted") toast("桌面提醒已开启", "到点后会弹出系统通知，请保持本页面处于打开状态");
+    else toast("未开启桌面提醒", "页面内的弹窗与提示音提醒仍然有效");
+  } else if (Notification.permission === "granted") {
+    toast("桌面提醒已开启", "到点后会弹出系统通知");
+  } else {
+    toast("提醒被浏览器拦截", "请在浏览器地址栏的站点设置中允许通知");
+  }
+};
+
+/* ================= 快速添加 ================= */
+function quickSave() {
+  const title = document.getElementById("qaTitle").value.trim();
+  if (!title) { toast("先写点什么", "一句话描述这个突发事项"); return; }
+  const t = document.getElementById("qaTime").value;
+  addItem({
+    title,
+    note: "",
+    cat: document.getElementById("qaCat").value,
+    urgency: qaUrgencyVal,
+    remindAt: t ? new Date(t).toISOString() : null,
+  });
+  document.getElementById("qaTitle").value = "";
+  document.getElementById("qaTime").value = "";
+  toast("已记录", title);
+}
+document.getElementById("qaSave").onclick = quickSave;
+document.getElementById("qaTitle").addEventListener("keydown", e => { if (e.key === "Enter") quickSave(); });
+document.getElementById("hideDone").addEventListener("change", renderList);
+document.getElementById("sortSel").addEventListener("change", renderList);
+document.getElementById("openAdd").onclick = () => { document.getElementById("qaTitle").focus(); };
+
+/* ================= 启动 ================= */
+load().then(() => {
+  renderAll();
+  refreshNotifyBtn();
+  checkReminders();
+});
+</script>
+</body>
+</html>
