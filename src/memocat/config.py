@@ -1,10 +1,17 @@
 # -*- coding: utf-8 -*-
-"""运行路径与界面常量。数据文件落在项目根目录（或 exe 旁边），不落在包目录里。"""
+"""运行路径与界面常量。数据文件不落在包目录里。"""
 import os
 import sys
 
-if getattr(sys, "frozen", False):
-    # 打包后数据落在 exe 旁边，页面也由安装脚本复制到同一层
+if getattr(sys, "frozen", False) and sys.platform == "darwin":
+    # .app 里的可执行文件在 Contents/MacOS，备忘不能写进包内，否则升级会丢
+    ROOT = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "MemoCat")
+    os.makedirs(ROOT, exist_ok=True)
+    BASE = ROOT
+    _bundle = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
+    INDEX_HTML = os.path.join(_bundle, "index.html")
+elif getattr(sys, "frozen", False):
+    # Windows：数据落在 exe 旁边，页面由安装脚本复制到同一层
     ROOT = os.path.dirname(os.path.abspath(sys.executable))
     BASE = ROOT
     INDEX_HTML = os.path.join(BASE, "index.html")

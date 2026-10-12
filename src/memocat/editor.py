@@ -3,7 +3,7 @@
 import time
 import traceback
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QRectF
 from PyQt5.QtGui import QColor, QPainter, QIcon, QPixmap
 from PyQt5.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea, QFrame,
@@ -461,16 +461,19 @@ class EditorWindow(QWidget):
     def paintEvent(self, event):
         """手绘纸片投影，与桌面面板同款。"""
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        for i in range(12, 0, -1):
-            a = int(48 * (1.0 - (i - 1) / 12.0) ** 2.1)
-            if a <= 0:
-                continue
-            p.setBrush(QColor(112, 108, 96, min(a, 48)))
-            p.drawRoundedRect(QRectF(8 - i, 8 - i + 1.5 + i * 0.42,
-                                     self.width() - 16 + 2 * i,
-                                     self.height() - 24 + 2 * i), 14 + i, 14 + i)
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            for i in range(12, 0, -1):
+                a = int(48 * (1.0 - (i - 1) / 12.0) ** 2.1)
+                if a <= 0:
+                    continue
+                p.setBrush(QColor(112, 108, 96, min(a, 48)))
+                p.drawRoundedRect(QRectF(8 - i, 8 - i + 1.5 + i * 0.42,
+                                         self.width() - 16 + 2 * i,
+                                         self.height() - 24 + 2 * i), 14 + i, 14 + i)
+        finally:
+            p.end()
 
 
 def make_icon():

@@ -27,9 +27,19 @@ python widget.py
 
 ## 数据
 
-`memos.json` 和 `widget.log` 跟程序放在一起：源码运行时在项目根目录，打包后在 exe 旁边。这两个文件不进 git，升级程序不会覆盖备忘。
+`memos.json` 和 `widget.log` 不进 git。
 
-## Windows 打包与安装
+- 源码运行：放在项目根目录
+- Windows 安装包：放在 exe 旁边
+- macOS 磁盘映像：放在 `~/Library/Application Support/MemoCat`
+
+升级程序不会覆盖备忘。
+
+## 打包
+
+`dist/` 只放构建产物，不进 git。两边的安装包同名：Windows 是 `猫咪备忘录.exe`，macOS 是 `猫咪备忘录.dmg`。
+
+Windows：
 
 ```bash
 pip install PyQt5 Pillow pywin32 pyinstaller
@@ -37,7 +47,16 @@ python scripts/build_exe.py
 python scripts/install.py
 ```
 
-`scripts/build_exe.py` 生成 `dist/猫咪备忘录.exe`。`scripts/install.py` 把它装到 `%LOCALAPPDATA%\MemoCat`，并创建桌面快捷方式和开机自启。Windows 上也可以双击 `scripts/launch_cat.vbs`。
+`scripts/build_exe.py` 生成 `dist/猫咪备忘录.exe`。`scripts/install.py` 把它装到 `%LOCALAPPDATA%\MemoCat`，并创建桌面快捷方式和开机自启。也可以双击 `scripts/launch_cat.vbs`。
+
+macOS：
+
+```bash
+pip install PyQt5 Pillow pyinstaller
+python scripts/build_mac.py
+```
+
+`scripts/build_mac.py` 生成 `dist/猫咪备忘录.dmg`。打开后把 `猫咪备忘录.app` 拖进「应用程序」。网页编辑器打进 .app，备忘仍在用户目录。项目路径含中文时，打包用的 Python 环境要放在纯英文路径下，否则 PyInstaller 找不到 Qt 插件。
 
 ## 目录
 
@@ -49,4 +68,5 @@ python scripts/install.py
 | `assets/app.ico` | 软件图标 |
 | `assets/preview/` | 动作预览 |
 | `scripts/` | 打包、安装、预览和 Windows 启动脚本 |
+| `dist/` | 构建产物（`猫咪备忘录.exe` / `猫咪备忘录.dmg`），不进 git |
 | `archive/` | 旧的开发脚本和截图，不要再跑 |
