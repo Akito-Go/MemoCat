@@ -41,7 +41,7 @@ python widget.py
 
 `dist/` 只放构建产物，不进 git。两边的安装包同名：Windows 是 `猫咪备忘录.exe`，macOS 是 `猫咪备忘录.dmg`。`build/` 是打包中间目录，也可以删，下次打包会再生。
 
-Windows 的 exe 必须在 Windows 上重新打包，才会带上当前源码。macOS 打不出这份 exe。仓库里现有的 `dist/猫咪备忘录.exe` 早于 `src/` 拆分，和现在的代码不是同一份程序。
+Windows 的 exe 必须在 Windows 上重新打包，才会带上当前源码。macOS 打不出这份 exe。仓库里现有的 `dist/猫咪备忘录.exe` 早于 `src/` 拆分，和现在的代码不是同一份程序。重打步骤写在 `AGENTS.md` 的「待办：在 Windows 上重打 exe」。
 
 Windows：
 

@@ -117,9 +117,21 @@ python scripts/build_mac.py
 
 项目路径里有中文时，打包用的 Python 环境要放在纯英文路径，例如 `/tmp/memocat-venv`。放在仓库旁的 `.venv` 时，PyInstaller 会找不到 Qt 插件。
 
-当前仓库里的 `dist/猫咪备忘录.exe` 早于 `src/` 拆分，也早于编辑器绘制修复。它还能作为旧快照留着，但和现在的源码不是同一份程序。要让 Windows 包跟上当前代码，需要在 Windows 上重新执行上面的打包和安装。`dist/猫咪备忘录.dmg` 已包含这次修复。本次没有在 Windows 上重新打包，所以上面这句话是按文件时间和提交时间对照得出的。
+Windows 安装包还没跟上当前源码。重打步骤在下一节。macOS 的 `dist/猫咪备忘录.dmg` 已包含编辑器绘制修复。
 
-## 7. 建议从哪读
+## 7. 待办：在 Windows 上重打 exe
+
+`dist/猫咪备忘录.exe` 是 `src/` 拆分之前的快照，里面没有编辑器绘制修复。目录后来怎么挪，都不会改写这个已经打好的文件。要让 Windows 包和当前源码一致，在 Windows 上做下面这些事。做完后删掉这一节。
+
+1. 拉最新 `main`。
+2. 若仓库路径含中文，把打包用的 Python 环境放在纯英文路径，再装依赖：`pip install PyQt5 Pillow pywin32 pyinstaller`。
+3. 在仓库根目录执行 `python scripts/build_exe.py`。产物是 `dist/猫咪备忘录.exe`。
+4. 执行 `python scripts/install.py`。它把 exe 和 `assets/web/index.html` 复制到 `%LOCALAPPDATA%\MemoCat`，并建桌面快捷方式和开机自启。目标里已有的 `memos.json` 不会被覆盖。
+5. 双击小猫，编辑器应留下且进程不退出。`%LOCALAPPDATA%\MemoCat\widget.log` 里应有 `editor opened via native window`，不应再出现 `NameError: name 'QRectF' is not defined`。
+
+macOS 打不出这份 exe，不要在 Mac 上跑 `scripts/build_exe.py` 来交差。
+
+## 8. 建议从哪读
 
 1. `widget.py`：启动入口只有一层转发。
 2. `src/memocat/app.py`：单实例、端口、猫和托盘怎样一起起来。
@@ -127,7 +139,7 @@ python scripts/build_mac.py
 4. `src/memocat/pet.py`：鼠标怎样变成闲逛、拖拽和打开编辑器。
 5. `src/memocat/editor.py`：备忘怎样改和怎样画。
 
-## 8. 还没确认的问题
+## 9. 还没确认的问题
 
 - 仓库里没有测试套件。改动是否可用，要靠源码启动、看 `widget.log`，打包后再打开对应安装包。
-- Windows 上的当前源码包还没有重新打过。旧 exe 是否仍能完成双击编辑，需要在 Windows 上打开那份 2026-10-12 17:36 的文件才能确认。
+- 旧 exe 双击后是否还能编辑，要在 Windows 上打开现有的 `dist/猫咪备忘录.exe` 才能确认。当前源码的 Windows 包按上一节重打。
