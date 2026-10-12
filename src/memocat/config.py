@@ -4,9 +4,15 @@ import os
 import sys
 
 if getattr(sys, "frozen", False):
-    BASE = os.path.dirname(os.path.abspath(sys.executable))
+    # 打包后数据落在 exe 旁边，页面也由安装脚本复制到同一层
+    ROOT = os.path.dirname(os.path.abspath(sys.executable))
+    BASE = ROOT
+    INDEX_HTML = os.path.join(BASE, "index.html")
 else:
-    BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # src/memocat/config.py -> 项目根目录
+    ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    BASE = ROOT
+    INDEX_HTML = os.path.join(ROOT, "assets", "web", "index.html")
 
 DATA = os.path.join(BASE, "memos.json")
 LOG = os.path.join(BASE, "widget.log")

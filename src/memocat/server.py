@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """本地 HTTP：网页编辑器读写 memos.json。"""
 import json
-import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from .config import BASE
+from .config import INDEX_HTML
 from .store import log, read_doc, write_doc
 
 
@@ -29,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
             try:
-                with open(os.path.join(BASE, "index.html"), "rb") as f:
+                with open(INDEX_HTML, "rb") as f:
                     return self._send(200, f.read())
             except Exception:
                 return self._send(404, "index.html missing".encode())

@@ -5,19 +5,21 @@
 数据与程序分离：memos.json / index.html / widget.log 运行时都在 exe 旁边，
 打包时不打进 exe（升级 exe 不动用户数据）。
 
-用法：python build_exe.py
+用法：python scripts/build_exe.py
 """
 import os
 import subprocess
 import sys
 
-BASE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "src")
 PY = sys.executable
 
 # ---------- 1. 用 sit 帧生成猫图标 ----------
 def make_ico():
     from PIL import Image
-    sys.path.insert(0, BASE)
+    sys.path.insert(0, ROOT)
+    sys.path.insert(0, SRC)
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     import widget
     PAL = {k: (v.red(), v.green(), v.blue()) for k, v in widget.PALETTE.items()}
@@ -34,7 +36,7 @@ def make_ico():
     # 裁掉四周透明边，图标更饱满
     bbox = im.getbbox()
     im = im.crop(bbox)
-    ico_path = os.path.join(BASE, "app.ico")
+    ico_path = os.path.join(ROOT, "assets", "app.ico")
     im.save(ico_path, sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     print("图标:", ico_path)
     return ico_path
@@ -47,18 +49,19 @@ def build(ico_path):
         "--onefile", "--windowed", "--clean", "--noconfirm",
         "--name", name,
         "--icon", ico_path,
-        "--distpath", os.path.join(BASE, "dist"),
-        "--workpath", os.path.join(BASE, "build"),
-        "--specpath", os.path.join(BASE, "build"),
+        "--distpath", os.path.join(ROOT, "dist"),
+        "--workpath", os.path.join(ROOT, "build"),
+        "--specpath", os.path.join(ROOT, "build"),
+        "--paths", SRC,
         "--hidden-import", "win32timezone",
         "--collect-submodules", "memocat",
-        os.path.join(BASE, "widget.py"),
+        os.path.join(ROOT, "widget.py"),
     ]
     print(">>", " ".join(cmd))
-    r = subprocess.run(cmd, cwd=BASE)
+    r = subprocess.run(cmd, cwd=ROOT)
     if r.returncode != 0:
         sys.exit("打包失败")
-    exe = os.path.join(BASE, "dist", name + ".exe")
+    exe = os.path.join(ROOT, "dist", name + ".exe")
     assert os.path.exists(exe), exe
     print("打包完成:", exe, "%.1f MB" % (os.path.getsize(exe) / 1048576))
 

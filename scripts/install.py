@@ -6,13 +6,13 @@
 - 创建桌面快捷方式 + 开机自启（shell:startup）
 - 重复运行即为升级（覆盖 exe，保留数据）
 
-用法: python install.py
+用法: python scripts/install.py
 """
 import os
 import shutil
 import sys
 
-BASE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "MemoCat")
 EXE_NAME = "猫咪备忘录.exe"
 
@@ -29,19 +29,19 @@ def create_shortcut(lnk_path, target, workdir, desc):
 
 
 def main():
-    exe_src = os.path.join(BASE, "dist", EXE_NAME)
+    exe_src = os.path.join(ROOT, "dist", EXE_NAME)
     if not os.path.exists(exe_src):
-        sys.exit("找不到 %s，请先运行 build_exe.py 打包" % exe_src)
+        sys.exit("找不到 %s，请先运行 scripts/build_exe.py 打包" % exe_src)
 
     os.makedirs(APP, exist_ok=True)
 
     # 1. 程序与页面（升级时覆盖）
     shutil.copy2(exe_src, os.path.join(APP, EXE_NAME))
-    shutil.copy2(os.path.join(BASE, "index.html"), os.path.join(APP, "index.html"))
+    shutil.copy2(os.path.join(ROOT, "assets", "web", "index.html"), os.path.join(APP, "index.html"))
 
     # 2. 用户数据：只在首次安装迁移，升级绝不覆盖
     dst_data = os.path.join(APP, "memos.json")
-    src_data = os.path.join(BASE, "memos.json")
+    src_data = os.path.join(ROOT, "memos.json")
     if not os.path.exists(dst_data) and os.path.exists(src_data):
         shutil.copy2(src_data, dst_data)
         print("数据已迁移:", dst_data)

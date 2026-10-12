@@ -15,7 +15,7 @@ pip install PyQt5
 python widget.py
 ```
 
-也可以 `python -m memocat`。已经有一只猫在跑时，再次启动会直接退出。
+也可以 `PYTHONPATH=src python -m memocat`。已经有一只猫在跑时，再次启动会直接退出。
 
 ## 操作
 
@@ -33,18 +33,20 @@ python widget.py
 
 ```bash
 pip install PyQt5 Pillow pywin32 pyinstaller
-python build_exe.py
-python install.py
+python scripts/build_exe.py
+python scripts/install.py
 ```
 
-`build_exe.py` 生成 `dist/猫咪备忘录.exe`。`install.py` 把它装到 `%LOCALAPPDATA%\MemoCat`，并创建桌面快捷方式和开机自启。
+`scripts/build_exe.py` 生成 `dist/猫咪备忘录.exe`。`scripts/install.py` 把它装到 `%LOCALAPPDATA%\MemoCat`，并创建桌面快捷方式和开机自启。Windows 上也可以双击 `scripts/launch_cat.vbs`。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
 | `widget.py` | 启动入口 |
-| `memocat/` | 小猫、面板、编辑器、本地 HTTP、像素帧 |
-| `index.html` | 网页编辑器 |
-| `build_exe.py` / `install.py` | Windows 打包与安装 |
-| `动作预览/` | 动作 GIF |
+| `src/memocat/` | 小猫、面板、编辑器、本地 HTTP、像素帧 |
+| `assets/web/index.html` | 网页编辑器 |
+| `assets/app.ico` | 软件图标 |
+| `assets/preview/` | 动作预览 |
+| `scripts/` | 打包、安装、预览和 Windows 启动脚本 |
+| `archive/` | 旧的开发脚本和截图，不要再跑 |

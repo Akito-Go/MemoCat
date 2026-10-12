@@ -7,13 +7,14 @@
 - BallWidget 不 show()，定时器无事件循环不会触发，read_doc/调度全静止；
 - 每帧 w.grab() 同步触发 paintEvent 渲染到 QPixmap，转 PIL 合成米白底后存 GIF。
 
-输出：动作预览/<动作>.gif
+输出：assets/preview/<动作>.gif
 """
 import sys, os, time, random
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-OUT = os.path.join(ROOT, "动作预览")
+sys.path.insert(0, os.path.join(ROOT, "src"))
+OUT = os.path.join(ROOT, "assets", "preview")
 os.makedirs(OUT, exist_ok=True)
 
 from PyQt5.QtWidgets import QApplication

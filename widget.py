@@ -4,9 +4,15 @@
 运行: python widget.py
 再次运行会直接退出（单实例），不会叠两只猫。
 
-实现按职责拆在 memocat 包里。本文件只保留启动入口，以及打包 / 预览脚本
+实现在 src/memocat。本文件只把 src 放进导入路径，并留下打包 / 预览脚本
 仍在用的几个名字（PALETTE、CW、CH、FRAME_SIT、BallWidget）。
 """
+import sys
+from pathlib import Path
+
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
 from memocat.art import PALETTE, CW, CH, FRAME_SIT, FRAMES
 from memocat.pet import BallWidget
 
