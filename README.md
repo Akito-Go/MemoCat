@@ -17,6 +17,8 @@ python widget.py
 
 也可以 `PYTHONPATH=src python -m memocat`。已经有一只猫在跑时，再次启动会直接退出。
 
+改代码、打包和数据位置的约定写在 `AGENTS.md`。
+
 ## 操作
 
 - 悬停：弹出备忘录面板
@@ -37,7 +39,9 @@ python widget.py
 
 ## 打包
 
-`dist/` 只放构建产物，不进 git。两边的安装包同名：Windows 是 `猫咪备忘录.exe`，macOS 是 `猫咪备忘录.dmg`。
+`dist/` 只放构建产物，不进 git。两边的安装包同名：Windows 是 `猫咪备忘录.exe`，macOS 是 `猫咪备忘录.dmg`。`build/` 是打包中间目录，也可以删，下次打包会再生。
+
+Windows 的 exe 必须在 Windows 上重新打包，才会带上当前源码。macOS 打不出这份 exe。仓库里现有的 `dist/猫咪备忘录.exe` 早于 `src/` 拆分，和现在的代码不是同一份程序。
 
 Windows：
 
@@ -69,4 +73,6 @@ python scripts/build_mac.py
 | `assets/preview/` | 动作预览 |
 | `scripts/` | 打包、安装、预览和 Windows 启动脚本 |
 | `dist/` | 构建产物（`猫咪备忘录.exe` / `猫咪备忘录.dmg`），不进 git |
+| `build/` | 打包中间文件，不进 git，可删 |
+| `AGENTS.md` | 后续开发约定 |
 | `archive/` | 旧的开发脚本和截图，不要再跑 |
