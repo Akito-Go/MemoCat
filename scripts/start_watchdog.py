@@ -4,7 +4,7 @@ import subprocess
 import time
 import os
 
-WD = r"D:\workbuddy产出成果\MemoCat-main\scripts\watchdog_memocat.vbs"
+WD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog_memocat.vbs")
 
 def kill(names):
     for n in names:

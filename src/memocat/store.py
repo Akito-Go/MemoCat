@@ -5,11 +5,26 @@ import os
 import shutil
 import time
 
-from .config import DATA, LOG
+from .config import DATA, LOG, MIRROR_PATH
 
-MIRROR_PATH = os.path.join(os.path.dirname(DATA), "memos_mirror.json")
-if os.name == "nt":
-    MIRROR_PATH = r"D:\workbuddy产出成果\MemoCat-main\memos_mirror.json"
+
+def find_item(doc, iid):
+    return next((x for x in doc["items"] if x.get("id") == iid), None)
+
+
+def pin_key(item):
+    return (not item.get("pinned"), item.get("urgency", 3),
+            str(item.get("remindAt") or "9"))
+
+
+def toggle_pin(iid):
+    doc = read_doc()
+    item = find_item(doc, iid)
+    if item is None:
+        return False
+    item["pinned"] = not item.get("pinned")
+    write_doc(doc)
+    return True
 
 
 def log(msg):
@@ -33,6 +48,7 @@ def read_doc():
         pass
     return {"items": [], "cats": ["工作", "财务记账", "生活", "小说创作", "其他"]}
 
+
 def write_doc(d):
     tmp = DATA + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -48,10 +64,9 @@ def write_doc(d):
     except OSError:
         log("backup rotate failed")
     os.replace(tmp, DATA)
-    # Windows 沿用原跨盘镜像，其他平台与主文件放在同一目录。
+    # 镜像不可用时，已保存的主文件仍然有效。
     try:
-        mirror = MIRROR_PATH
-        with open(mirror, "w", encoding="utf-8") as f:
+        with open(MIRROR_PATH, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, indent=1)
     except Exception:
         log("mirror write failed")

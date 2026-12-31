@@ -88,9 +88,9 @@ assets/web/index.html
 python scripts/render_previews.py
 ```
 
-输出会覆盖 `assets/preview/` 下的历史 GIF。当前大头模式不会重现旧版全身动作，请在临时副本中运行。
+输出会覆盖 `assets/preview/` 下的历史 GIF。预览脚本单独启用全身模式，请在临时副本中运行。
 
-当前默认使用 `src/memocat/assets/head_calico.png`。全身动画仍被导入，编辑器图标和预览依赖像素帧。
+当前默认使用 `src/memocat/assets/head_calico.png`。图标使用静态坐姿，源码访问 `FRAMES` 或渲染全身动作时才载入 `art/animations.py`。Windows 和 Mac 桌面构建均排除该模块，保留像素猫头回退。将来恢复全身模式时同时移除两个构建脚本中的对应排除项。
 
 `scripts/launch_cat.vbs` 和 `scripts/watchdog.vbs` 是带 BOM 的 UTF-16 LE。用普通 UTF-8 保存会让 Windows 脚本宿主直接报错。
 
@@ -98,7 +98,7 @@ python scripts/render_previews.py
 
 产品名跟安装包一致：`猫咪备忘录.exe`、`猫咪备忘录.dmg`，磁盘映像里是 `猫咪备忘录.app`。包标识是 `com.memocat.desktop`。
 
-`build/` 只放 PyInstaller 的中间文件和图标缓存，可以删，下次打包会再生。交付前将 `assets/使用说明.txt` 复制到 `dist/`。完整包脚本直接读取同一份原稿，运行前需核对脚本中的 Windows 路径。
+`build/` 只放 PyInstaller 的中间文件和图标缓存，可以删，下次打包会再生。交付前将 `assets/使用说明.txt` 复制到 `dist/`。完整包脚本直接读取同一份原稿和 `dist/` 下的 exe。新增源码或资源目录时，核对 `scripts/make_release_zip.py` 的收集范围。
 
 Windows 必须在 Windows 上打包。脚本会拉 `win32timezone`，安装步骤还依赖 `pywin32`。macOS 不能打出这份 exe。
 
@@ -141,5 +141,5 @@ macOS 打不出这份 exe，不要在 Mac 上跑 `scripts/build_exe.py` 来交�
 
 ## 9. 还没确认的问题
 
-- 仓库里没有测试套件。改动是否可用，要靠源码启动、看 `widget.log`，打包后再打开对应安装包。
+- 在项目根目录执行 `PYTHONPATH=src python -m unittest discover -s tests -v`。打包后还要打开对应安装包并检查 `widget.log`。
 - 现有 exe 尚未在 Windows 实机验证。

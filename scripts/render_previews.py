@@ -2,7 +2,7 @@
 """离线渲染桌面猫全部动作的 GIF 预览。
 
 原理：
-- import widget 只加载帧数据和 BallWidget，不会启动 HTTP 服务器；
+- import widget 按需加载全身帧，不会启动 HTTP 服务器；
 - 用可控时钟 Clock 替换 memocat.pet.time，逐帧推进模拟时间；
 - BallWidget 不 show()，定时器无事件循环不会触发，read_doc/调度全静止；
 - 每帧 w.grab() 同步触发 paintEvent 渲染到 QPixmap，转 PIL 合成米白底后存 GIF。
@@ -27,7 +27,7 @@ import widget  # noqa: E402
 
 # ---------------- 可控时钟 ----------------
 class Clock(object):
-    """替换 widget 模块里的 time：time() 返回可控 now，其余属性转发真 time。"""
+    """替换 pet 模块里的 time：time() 返回可控 now，其余属性转发真 time。"""
 
     def __init__(self):
         self.now = time.time()
@@ -48,24 +48,15 @@ class Clock(object):
 clock = Clock()
 # BallWidget 里的 time.time() 解析的是 pet 模块的 time，不是 widget.time
 pet.time = clock
-widget.time = clock
 
 app = QApplication([])
 w = widget.BallWidget(None)
+w._head_mode = False  # 仅预览使用全身模式，不改变桌面默认值
 w._urgent = 0            # 渲染时不画紧急角标
 
 FPS = 12
 DT = 1.0 / FPS
 BG = (247, 246, 242)     # 与预览页一致的米白底
-
-
-def _msg_until(sec):
-    clock.now  # noqa —— 保持可读性
-    return widget_time_now() + sec
-
-
-def widget_time_now():
-    return clock.now
 
 
 def grab_pil():
@@ -98,6 +89,7 @@ def render(name, setup, dur):
 
 
 def reset():
+    w._stroll_dir = 0
     w.dragging = False
     w.hovered = False
     w._blink = 0
@@ -110,10 +102,6 @@ def s_sit(t):
     reset()
     w.state = "sit"
     w._blink = 1 if 2.4 <= t < 2.55 else 0     # 中途眨一次眼
-
-
-def s_tilt(t):
-    reset(); w.state = "tilt"
 
 
 def s_yawn(t):
@@ -133,7 +121,6 @@ def s_yarn(t):
 
 def s_eat(t):
     reset(); w.state = "eat"
-    w._food = "fish"
     w._act_start = clock.now - t
     w._msg = "开饭啦！"; w._msg_until = clock.now + 2.0
 
@@ -155,7 +142,6 @@ def s_lie(t):
 def s_stroll(t):
     reset(); w.state = "stroll"
     w._stroll_dir = 1
-    w._stroll_flip = False
 
 
 def s_sleep(t):
@@ -165,18 +151,6 @@ def s_sleep(t):
 def s_drag(t):
     reset(); w.dragging = True                 # 挣扎：抖动 + 汗滴 + "!!"
     w._act_start = clock.now - t
-
-
-def s_shake(t):
-    reset(); w.state = "shake"                 # 吓一跳：高频哆嗦
-    w._act_start = clock.now - t
-    w._msg = "有急事！！"; w._msg_until = clock.now + 1.8
-
-
-def s_hop(t):
-    reset(); w.state = "hop"                   # 开心跳：蹦跳 + 眯眯眼
-    w._act_start = clock.now - t
-    w._msg = "完成啦！"; w._msg_until = clock.now + 1.8
 
 
 def s_hover(t):

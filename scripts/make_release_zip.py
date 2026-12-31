@@ -1,52 +1,49 @@
 # -*- coding: utf-8 -*-
-"""MemoCat 完整打包：代码+动画+exe，排除备忘录个人数据与开发垃圾文件。"""
-import os
-import zipfile
+"""生成含 Windows exe 和完整源码的 ZIP，不收集本地数据和构建缓存。"""
+from datetime import date
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from zipfile import ZipFile, ZIP_DEFLATED
 
-ROOT = r'D:\workbuddy产出成果\MemoCat-main'
-OUT = r'D:\workbuddy产出成果\MemoCat_完整打包_20261231.zip'
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_PATTERNS = (
+    ".gitignore", "AGENTS.md", "README.md", "pyproject.toml", "widget.py",
+    "src/memocat/*.py", "src/memocat/art/*.py", "src/memocat/assets/*.png",
+    "scripts/*.py", "scripts/*.vbs", "tests/*.py",
+    "assets/app.ico", "assets/logo.png", "assets/使用说明.txt",
+    "assets/web/index.html", "assets/preview/index.html", "assets/preview/*.gif",
+)
 
-EXCLUDE_DIRS = {'.git', 'build', 'dist', '__pycache__', '.workbuddy'}
-EXCLUDE_FILES = {'memos.json', 'memos_mirror.json', 'widget.log', 'memos.json.tmp'}
 
-def skip_file(name):
-    if name in EXCLUDE_FILES or name.startswith('memos.json.bak'):
-        return True
-    if name.startswith('_') and not name.endswith('.py'):            # 调试临时图
-        return True
-    if name.startswith('preview_'):     # 预览图
-        return True
-    if name.startswith('crop_') or name.startswith('hd_') or name.startswith('frame0_'):
-        return True
-    if name.endswith('.pyc'):
-        return True
-    return False
+def build_release(root=ROOT):
+    root = root.resolve()
+    dist = root / "dist"
+    exe = dist / "猫咪备忘录.exe"
+    if not exe.is_file() or exe.is_symlink():
+        raise FileNotFoundError(f"请先在 Windows 上构建 {exe}")
+    for name in ("widget.py", "assets/使用说明.txt", "assets/web/index.html",
+                 "src/memocat/__init__.py", "src/memocat/__main__.py",
+                 "src/memocat/assets/head_calico.png", "src/memocat/art/animations.py"):
+        path = root / name
+        if not path.is_file() or path.resolve() != path:
+            raise FileNotFoundError(path)
+    output = dist / f"MemoCat_完整打包_{date.today():%Y%m%d}.zip"
+    # 写完再替换，避免失败时截断当天已有的发布包。
+    with NamedTemporaryFile(dir=dist, delete=False) as temp:
+        partial = Path(temp.name)
+    try:
+        with ZipFile(partial, "w", ZIP_DEFLATED, compresslevel=6) as archive:
+            archive.write(exe, exe.name)
+            archive.write(root / "assets" / "使用说明.txt", "使用说明.txt")
+            for pattern in SOURCE_PATTERNS:
+                for path in sorted(root.glob(pattern)):
+                    if path.is_file() and path.resolve() == path:
+                        archive.write(path, Path("MemoCat-main") / path.relative_to(root))
+        partial.replace(output)
+    finally:
+        partial.unlink(missing_ok=True)
+    return output
 
-count = 0
-total = 0
-with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-    # 1) exe 放最顶层
-    exe = os.path.join(ROOT, 'dist', '猫咪备忘录.exe')
-    z.write(exe, '猫咪备忘录.exe')
-    count += 1
-    total += os.path.getsize(exe)
 
-    # 2) 使用说明
-    z.write(os.path.join(ROOT, 'assets', '使用说明.txt'), '使用说明.txt')
-    count += 1
-
-    # 3) 项目文件（排除规则）
-    for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = [dn for dn in dirnames if dn not in EXCLUDE_DIRS and not dn.startswith('MemoCat_完整打包_')]
-        for fn in filenames:
-            if skip_file(fn):
-                continue
-            full = os.path.join(dirpath, fn)
-            rel = os.path.relpath(full, ROOT)
-            z.write(full, os.path.join('MemoCat-main', rel))
-            count += 1
-            total += os.path.getsize(full)
-
-print('打包文件数:', count)
-print('原始体积: %.1f MB' % (total / 1048576))
-print('压缩包: %s (%.1f MB)' % (OUT, os.path.getsize(OUT) / 1048576))
+if __name__ == "__main__":
+    print("压缩包已生成", build_release())

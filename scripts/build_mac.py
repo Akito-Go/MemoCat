@@ -81,7 +81,7 @@ def build_app(icns):
         "--add-data", html + os.pathsep + ".",
         "--add-data", os.path.join(SRC, "memocat", "assets") + os.pathsep + "memocat/assets",
         "--hidden-import", "PyQt5.QtNetwork",
-        "--collect-submodules", "memocat",
+        "--exclude-module", "memocat.art.animations",  # 桌面版只使用猫头和静态图标
         os.path.join(ROOT, "widget.py"),
     ]
     if icns:
@@ -109,19 +109,19 @@ def make_dmg(app):
 
     os.makedirs(os.path.join(ROOT, "dist"), exist_ok=True)
     dmg = os.path.join(ROOT, "dist", APP_NAME + ".dmg")
-    if os.path.exists(dmg):
-        os.remove(dmg)
+    pending = os.path.join(ROOT, "build", APP_NAME + ".dmg")
     cmd = [
         "hdiutil", "create",
         "-volname", APP_NAME,
         "-srcfolder", stage,
         "-ov", "-format", "UDZO",
-        dmg,
+        pending,
     ]
     print(">>", " ".join(cmd))
     r = subprocess.run(cmd)
     if r.returncode != 0:
         sys.exit("DMG 生成失败")
+    os.replace(pending, dmg)
     print("打包完成:", dmg, "%.1f MB" % (os.path.getsize(dmg) / 1048576))
     return dmg
 

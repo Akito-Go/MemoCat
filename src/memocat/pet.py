@@ -7,20 +7,13 @@ import sys
 import time
 
 from PyQt5.QtCore import Qt, QTimer, QPoint, QPointF, QRectF
-from PyQt5.QtGui import QColor, QPainter, QFont, QPen, QPainterPath, QPixmap
+from PyQt5.QtGui import QColor, QPainter, QFont, QPen, QPixmap
 from PyQt5.QtWidgets import QApplication, QWidget, QMenu
 
-from .art import (
-    ACTS, FRAMES, CW, CH, _PX, PALETTE,
-    _STRUGGLE_FRAMES, _STROLL_FRAMES_L, _STROLL_FRAMES_R,
-    _HOVER_MP4, _LICK_FRAMES, _CRY_FRAMES, _LAUGH_FRAMES,
-    _YAWN_FRAMES, _YARN_FRAMES, _EAT_FRAMES, _NAP_FRAMES, _SIT_MP4,
-)
+from .art import ACTS, CW, CH, _PX, PALETTE, _frames
 from .art.cute_head import _CUTE_HEAD
 from .config import CAT_W, CAT_H
-from .draw import (
-    draw_pixels, draw_sprite, FOOD_SPRITES, FOOD_PX, _SP_HEART, PAL_HEART,
-)
+from .draw import draw_pixels
 from .editor import open_editor
 from .store import read_doc
 
@@ -63,16 +56,14 @@ class BallWidget(QWidget):
         self._blink = 0             # 1 = 眨眼帧
         self._last_active = time.time()
         self._urgent = 0            # 待办紧急数（角标）
-        self._done_prev = None      # 已完成待办数（None=尚未校准基线）
         self._msg = ""              # 头顶气泡文字
-        self._food = ""             # 当前正在吃的食物（fish/bowl/chicken）
         self._msg_until = 0.0
         self._act_start = 0.0       # 当前小动作（转圈等）起始时刻
         self._stroll_dir = 0        # 闲逛方向：0=未闲逛 ±1=沿桌面左右走
         self._stroll_paused = False  # 闲逛暂停态（保留方向，回坐姿做随机动作）
         self._head_mode = True       # 【大头模式】动作封存，只显示猫头
         for _i, _f in enumerate(self._head_frames()):
-            FRAMES["head_%d" % _i] = _f
+            _frames["head_%d" % _i] = _f
         # 大头模式贴图：平滑卡通猫头（替代像素帧）
         self._head_pix = QPixmap(_asset_path("head_calico.png"))
         # 大头模式眨眼：眼区坐标（按贴图实测硬编码）+ 眼皮色 + 眨眼时间轴
@@ -266,20 +257,12 @@ class BallWidget(QWidget):
                 self._stroll_dir *= -1            # 掉头：换向另一套帧集
                 nx = self.x() + self._stroll_dir * 2
             self.move(nx, self.y())
-        # 每秒刷新一次待办统计（角标）；新增紧急待办吓一跳，完成待办开心跳
+        # 保持原有角标刷新节奏，统计所有未完成项。
         if int(self._t * 30) % 30 == 0:
             try:
-                _items = read_doc()["items"]
-                new_u = sum(1 for i in _items if not i.get("done"))
-                new_done = sum(1 for i in _items if i.get("done"))
-            except Exception:
-                new_u, new_done = 0, self._done_prev
-            if self._done_prev is None:            # 首次统计：只校准基线，不触发事件
-                self._done_prev = new_done
-                new_done = None
-            idle = (self.state not in ACTS and not self.dragging and not self.hovered)
-            self._urgent = new_u
-            self._done_prev = new_done
+                self._urgent = sum(1 for i in read_doc()["items"] if not i.get("done"))
+            except (TypeError, AttributeError):
+                self._urgent = 0
         self.update()
 
     # ---------------- 像素小猫渲染
@@ -310,58 +293,30 @@ class BallWidget(QWidget):
         if self._head_mode:
             # 大头模式：固定正面猫头单帧，完全静止
             return "head_0", False
-        t = self._t
+        from .art.animations import SEQUENCES
+
+        timed = ("lick", "cry", "laugh", "yawn", "yarn", "eat")
         if self.dragging:
-            # 挣扎：绿幕 MP4 蹬腿帧序列（12fps 循环）
-            idx = int(time.time() * 12.0) % len(_STRUGGLE_FRAMES)
-            return "struggle_%d" % idx, False
-        if self._stroll_dir:
-            # 闲逛走动中：按方向选帧集（向左/向右分开取样，零运行时翻转）
-            # 暂停态不进此分支——回正常状态（安静坐+随机动作），保留方向待恢复
-            if self._stroll_paused:
-                pass
-            else:
-                seq = _STROLL_FRAMES_L if self._stroll_dir < 0 else _STROLL_FRAMES_R
-                idx = int(time.time() * 12.0) % len(seq)
-                return ("strollL_%d" if self._stroll_dir < 0 else "strollR_%d") % idx, False
-        if self.hovered:
-            # 悬停待机：绿幕 MP4 坐姿帧序列
-            idx = int(time.time() * 12.0) % len(_HOVER_MP4)
-            return "hovermp4_%d" % idx, False
-        if self.state == "lie":
-            # 睡觉：蜷睡 A / B 两帧交替，身体与头顶的 Z 各错 1 格 = 缓慢呼吸
-            return ("lie", False) if int(t * 1.1) % 2 == 0 else ("lie_b", False)
-        if self.state == "lick":
-            # 舔爪：绿幕 MP4 帧序列（舔脸+洗脸全程，61 帧 / 5.04s）
-            idx = int((time.time() - self._act_start) * 12.0) % len(_LICK_FRAMES)
-            return "lick_%d" % idx, False
-        if self.state == "cry":
-            # 哭泣：抽泣帧序列循环
-            idx = int((time.time() - self._act_start) * 7.0) % len(_CRY_FRAMES)
-            return "cry_%d" % idx, False
-        if self.state == "laugh":
-            # 大笑：MP4 抽帧序列循环（张嘴/挥爪/头动全程）
-            idx = int((time.time() - self._act_start) * 7.0) % len(_LAUGH_FRAMES)
-            return "laugh_%d" % idx, False
-        if self.state == "yawn":
-            # 伸懒腰：12fps 全程帧序列（61 帧），摇头段完整收录
-            idx = int((time.time() - self._act_start) * 12.0) % len(_YAWN_FRAMES)
-            return "yawn_%d" % idx, False
-        if self.state == "yarn":
-            # 玩毛线球：MP4 帧序列按原视频时长循环（21 帧 / 5.04s）
-            idx = int((time.time() - self._act_start) * (len(_YARN_FRAMES) / 5.04)) % len(_YARN_FRAMES)
-            return "yarn_%d" % idx, False
-        if self.state == "eat":
-            # 吃饭：MP4 帧序列按原视频时长播放（25 帧 / 5.04s）
-            idx = int((time.time() - self._act_start) * (len(_EAT_FRAMES) / 5.04)) % len(_EAT_FRAMES)
-            return "eat_%d" % idx, False
-        if self.state == "sleep":
-            # 打盹：绿幕 MP4 帧序列（抱球蜷睡全程，61 帧 / 5.04s 循环）
-            idx = int(time.time() * 12.0) % len(_NAP_FRAMES)
-            return "nap_%d" % idx, False
-        # 安静坐：MP4 帧序列循环（自带眨眼与呼吸，不再插入 blink 帧）
-        idx = int(time.time() * 12.0) % len(_SIT_MP4)
-        return "idle_%d" % idx, False
+            name = "struggle"
+        elif self._stroll_dir and not self._stroll_paused:
+            name = "strollL" if self._stroll_dir < 0 else "strollR"
+        elif self.hovered:
+            name = "hovermp4"
+        elif self.state == "lie":
+            return ("lie" if int(self._t * 1.1) % 2 == 0 else "lie_b"), False
+        elif self.state in timed:
+            name = self.state
+        else:
+            name = "nap" if self.state == "sleep" else "idle"
+
+        count = len(SEQUENCES[name])
+        elapsed = time.time()
+        if name in timed:
+            elapsed -= self._act_start
+        fps = 7.0 if name in ("cry", "laugh") else 12.0
+        if name in ("yarn", "eat"):
+            fps = count / 5.04
+        return f"{name}_{int(elapsed * fps) % count}", False
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -405,30 +360,18 @@ class BallWidget(QWidget):
                                   0, -180 * 16)
         else:
             fname, flip = self._pick_frame()
-            frame = FRAMES[fname]                # 帧名 -> 像素矩阵（切勿传名字本身）
-            fw, fh = CW * _PX, CH * _PX          # 100 x 92
+            frame = _frames[fname]                # 帧名 -> 像素矩阵（切勿传名字本身）
+            fw, fh = CW * _PX, CH * _PX
 
             # 呼吸/走路/挣扎/转圈 的整体位移
             oy = h - fh - 3
             ox = (w - fw) // 2
-            if False and self.dragging:
-                # 挣扎位移已停用（MP4 帧序列自带蹬腿抖动）
-                pass
-            elif False and self.state == "yawn":
-                # 仰头位移已停用（MP4 帧序列自带动作）
-                pass
-            elif self.state == "chase":
+            if self.state == "chase":
                 # 追尾巴：小圈转 + 蹦跳
                 el = time.time() - self._act_start
                 ox += 6.0 * math.sin(el * 7.0)
                 oy -= 2.0 * abs(math.sin(el * 7.0))
-            elif False and self.state == "eat":
-                # 吃东西低头位移已停用（MP4 帧序列自带动作）
-                pass
-            elif self.state == "sit":
-                # 安静坐位移已停用（MP4 帧序列自带呼吸摆尾）
-                pass
-            else:
+            elif self.state != "sit":
                 oy += 1.0 * math.sin(t * 1.6)
 
             draw_pixels(p, frame, int(ox), int(oy), flip)
@@ -477,96 +420,6 @@ class BallWidget(QWidget):
                         p.drawEllipse(QPointF(ax, ay), 2.0, 2.0)
                     p.setBrush(QColor("#f5d76e"))
                     p.drawEllipse(QPointF(fx, fy), 1.8, 1.8)
-
-        # ---- 玩毛线球：已改为 MP4 帧序列模式（_YARN_FRAMES 自带毛线球），
-        #      程序化绘制停用，避免球被画两次
-        if False and self.state == "yarn":
-            el = time.time() - self._act_start
-            bw = 11                                   # 球半径（猫 100px 宽，球 22px 才显眼）
-            bx = ox + fw * 0.60 + 14.0 * math.sin(el * 1.8)
-            hop = abs(math.sin(el * 3.2))              # 0=落地 1=蹦到最高
-            by = oy + fh - bw - 1.0 - 7.0 * hop
-            p.setRenderHint(QPainter.Antialiasing)
-
-            ball = QPainterPath()
-            ball.addEllipse(QPointF(bx, by), bw, bw * (1.0 - 0.10 * hop))
-
-            # 落地投影：把球和猫腿在视觉上分开，不然会糊成一坨
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(90, 40, 60, 55))
-            p.drawEllipse(QPointF(bx, oy + fh - 3.0),
-                          max(1.5, bw * (0.95 - 0.30 * hop)),
-                          max(0.8, 2.2 - 0.9 * hop))
-
-            # 身后拖着的毛线（随球摆动）
-            tx = bx - 20 - 3 * math.sin(el * 2.3)
-            thread = QPainterPath(QPointF(bx, by))
-            thread.cubicTo(QPointF(bx - 7, by + 5 + 2 * math.sin(el * 3.1)),
-                           QPointF(tx + 7, by - 4 + 3 * math.cos(el * 2.7)),
-                           QPointF(tx, oy + fh - 4))
-            p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor("#e0679a"), 1.6, Qt.SolidLine, Qt.RoundCap))
-            p.drawPath(thread)
-
-            # 球体：偏洋红的粉 + 深色描边，跟橘猫拉开对比
-            p.setBrush(QColor("#f2789f"))
-            p.setPen(QPen(QColor("#a83a63"), 1.5))
-            p.drawPath(ball)
-
-            # 缠绕的毛线纹（裁在球内，缓慢转动 = 球在滚）
-            p.save()
-            p.setClipPath(ball)
-            p.setPen(QPen(QColor("#ffaecb"), 1.3, Qt.SolidLine, Qt.RoundCap))
-            for k in range(4):
-                ang = el * 1.1 + k * math.pi / 4.0
-                dx, dy = math.cos(ang) * (bw + 2), math.sin(ang) * (bw + 2)
-                p.drawLine(QPointF(bx - dx, by - dy), QPointF(bx + dx, by + dy))
-            p.restore()
-
-            # 高光
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 255, 255, 215))
-            p.drawEllipse(QPointF(bx - 3.4, by - 4.0), 2.6, 2.2)
-
-            # 蹦到最高点时撒两点小亮片
-            if hop > 0.78:
-                p.setBrush(QColor("#ffd0e2"))
-                p.drawRect(int(bx + bw - 1), int(by - bw - 3), 3, 3)
-                p.drawRect(int(bx - bw - 3), int(by - bw + 2), 2, 2)
-
-        # ---- 吃东西：已改为 MP4 帧序列模式（_EAT_FRAMES 自带食物/爱心），
-        #      程序化食物绘制停用，避免画两次
-        if False and self.state == "eat" and self._food in FOOD_SPRITES:
-            el = time.time() - self._act_start
-            mat, pal = FOOD_SPRITES[self._food]
-            ph = len(mat)
-            fh2 = ph * FOOD_PX
-            fx = ox + fw - 38                    # 摆在猫面前（右下）
-            fy = oy + fh - 5 - fh2               # 贴地
-            if el < 0.9:
-                # 落下：快速坠落 + 一次小弹跳
-                k = min(1.0, el / 0.6)
-                drop = (1.0 - k) * 40 - 6.0 * abs(math.sin(k * 7.0)) * (1.0 - k)
-                draw_sprite(p, mat, pal, fx, fy - drop)
-            elif el < 3.9:
-                # 咀嚼：食物自上而下逐行消失（底部始终贴地）
-                prog = (el - 0.9) / 3.0
-                rows = int(round(ph * (1.0 - prog)))
-                if rows > 0:
-                    draw_sprite(p, mat, pal, fx, fy + (ph - rows) * FOOD_PX, max_rows=rows)
-                    # 碎屑飞溅
-                    for i in range(3):
-                        cs = int((el - 0.9) * 7 + i * 3) % 10
-                        p.fillRect(int(fx + 12 + i * 6), int(fy + fh2 - 3 - cs), 3, 3,
-                                   QColor("#d9a05c") if i % 2 == 0 else QColor("#b5763c"))
-            else:
-                # 吃完：飘起 3 颗爱心
-                el2 = el - 3.9
-                for i in range(3):
-                    t0 = el2 - i * 0.22
-                    if t0 > 0:
-                        hy = fy + 6 - t0 * 26
-                        draw_sprite(p, _SP_HEART, PAL_HEART, fx + 2 + i * 11, hy, px=2)
 
         # ---- 打盹冒 Zzz
         if self.state == "sleep":

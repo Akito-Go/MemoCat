@@ -13,10 +13,17 @@ from pathlib import Path
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from memocat.art import PALETTE, CW, CH, FRAME_SIT, FRAMES
+from memocat.art import PALETTE, CW, CH, FRAME_SIT
 from memocat.pet import BallWidget
 
 __all__ = ["PALETTE", "CW", "CH", "FRAME_SIT", "FRAMES", "BallWidget", "main"]
+
+
+def __getattr__(name):
+    if name == "FRAMES":
+        from memocat.art import FRAMES
+        return FRAMES
+    raise AttributeError(name)
 
 
 def main():

@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (
 
 from .config import PANEL_W, PANEL_H, NOTE_PAD, U_NAMES, U_COLORS
 from .editor import open_editor
-from .store import read_doc, write_doc
+from .store import find_item, pin_key, read_doc, toggle_pin
 
 
 class PanelWidget(QWidget):
@@ -173,7 +173,7 @@ class PanelWidget(QWidget):
         self.cancel_hide()
         self._menu_open = True
         try:
-            it = next((x for x in read_doc()["items"] if x.get("id") == iid), None)
+            it = find_item(read_doc(), iid)
             if it is None:
                 return
             menu = QMenu(self)
@@ -188,21 +188,14 @@ class PanelWidget(QWidget):
                 self.schedule_hide()
 
     def _toggle_pin(self, iid):
-        d = read_doc()
-        for x in d["items"]:
-            if x.get("id") == iid:
-                x["pinned"] = not x.get("pinned")
-                break
-        write_doc(d)
-        self.refresh()
+        if toggle_pin(iid):
+            self.refresh()
 
     def refresh(self):
         items = read_doc()["items"]
         undone = [i for i in items if not i.get("done")]
         self.count_lbl.setText("%d 条待办" % len(undone))
         # 置顶条目排最前（pinned 优先，其余按紧急度/提醒时间）
-        pin_key = lambda i: (not i.get("pinned"), i.get("urgency", 3),
-                             str(i.get("remindAt") or "9"))
         undone.sort(key=pin_key)
         done = sorted([i for i in items if i.get("done")], key=pin_key)
         rows = undone + ([] if self._hide_done else done)

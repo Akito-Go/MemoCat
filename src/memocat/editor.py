@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (
 from .art import FRAME_SIT
 from .config import U_NAMES, U_COLORS
 from .draw import draw_pixels
-from .store import log, read_doc, write_doc
+from .store import find_item, log, pin_key, read_doc, toggle_pin, write_doc
 
 
 def open_editor():
@@ -253,50 +253,37 @@ class EditorWindow(QWidget):
         self.refresh()
 
     # ---- 数据操作
-    def _items(self):
-        return read_doc()["items"]
-
-    def _save(self, doc):
-        write_doc(doc)
-
-    def _find(self, doc, iid):
-        return next((x for x in doc["items"] if x.get("id") == iid), None)
-
     def _add(self):
         doc = read_doc()
         dlg = ItemDialog(doc["cats"], None)
         if dlg.exec_() == QDialog.Accepted:
             dlg.apply(doc)
-            self._save(doc)
+            write_doc(doc)
             self.refresh()
 
     def _edit(self, iid):
         doc = read_doc()
-        it = self._find(doc, iid)
+        it = find_item(doc, iid)
         if it is None:
             return
         dlg = ItemDialog(doc["cats"], it)
         if dlg.exec_() == QDialog.Accepted:
             dlg.apply(doc)
-            self._save(doc)
+            write_doc(doc)
             self.refresh()
 
     def _toggle_done(self, iid):
         doc = read_doc()
-        it = self._find(doc, iid)
+        it = find_item(doc, iid)
         if it:
             it["done"] = not it.get("done")
             if it["done"]:
                 it["notified"] = True
-            self._save(doc)
+            write_doc(doc)
             self.refresh()
 
     def _toggle_pin(self, iid):
-        doc = read_doc()
-        it = self._find(doc, iid)
-        if it:
-            it["pinned"] = not it.get("pinned")
-            self._save(doc)
+        if toggle_pin(iid):
             self.refresh()
 
     @staticmethod
@@ -334,7 +321,7 @@ class EditorWindow(QWidget):
         if box.clickedButton() is b_del:
             doc = read_doc()
             doc["items"] = [x for x in doc["items"] if x.get("id") != iid]
-            self._save(doc)
+            write_doc(doc)
             self.refresh()
 
     def _check_reminders(self):
@@ -351,7 +338,7 @@ class EditorWindow(QWidget):
                 it["notified"] = True
                 dirty = True
         if dirty:
-            self._save(doc)
+            write_doc(doc)
         if hit:
             QApplication.beep()
             self.tip_lbl.setText("⏰ 提醒：%s（%s）"
@@ -377,8 +364,6 @@ class EditorWindow(QWidget):
 
         cat = self.f_cat.currentText()
         state = self.f_state.currentIndex()      # 0 未完成 1 已完成 2 全部
-        pin_key = lambda i: (not i.get("pinned"), i.get("urgency", 3),
-                             str(i.get("remindAt") or "9"))
         rows = [i for i in items
                 if (state == 2 or bool(i.get("done")) == (state == 1))
                 and (cat == "全部分类" or str(i.get("cat", "")) == cat)]

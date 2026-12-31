@@ -41,7 +41,7 @@ def build(ico_path):
         "--paths", SRC,
         "--add-data", os.path.join(SRC, "memocat", "assets") + ";memocat/assets",
         "--hidden-import", "win32timezone",
-        "--collect-submodules", "memocat",
+        "--exclude-module", "memocat.art.animations",  # 桌面版只使用猫头和静态图标
         os.path.join(ROOT, "widget.py"),
     ]
     print(">>", " ".join(cmd))
@@ -53,4 +53,6 @@ def build(ico_path):
     print("打包完成:", exe, "%.1f MB" % (os.path.getsize(exe) / 1048576))
 
 if __name__ == "__main__":
+    if sys.platform != "win32":
+        sys.exit("请在 Windows 上构建 exe")
     build(make_ico())

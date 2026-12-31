@@ -21,10 +21,23 @@ else:
     BASE = ROOT
     INDEX_HTML = os.path.join(ROOT, "assets", "web", "index.html")
 
+
+def mirror_path(base):
+    directory = os.environ.get("MEMOCAT_MIRROR_DIR")
+    if directory:
+        return os.path.join(os.path.abspath(os.path.expanduser(directory)), "memos_mirror.json")
+    if os.name == "nt":
+        # 只延续旧版已在使用的跨盘镜像，其他机器不向旧开发目录写入。
+        legacy = r"D:\workbuddy产出成果\MemoCat-main\memos_mirror.json"
+        if os.path.isfile(legacy):
+            return legacy
+    return os.path.join(base, "memos_mirror.json")
+
+
+MIRROR_PATH = mirror_path(BASE)
 DATA = os.path.join(BASE, "memos.json")
 LOG = os.path.join(BASE, "widget.log")
 HOST = "127.0.0.1"
-# 端口候选：原来固定用 8765，但本机 E:\Apps\报销工作台\server.py 也占着 8765。
 # Windows 上 SO_REUSEADDR 允许两个程序同时绑定同一端口、连接归谁不确定，
 # 于是"打开编辑"有时会打开成别的应用。改用不常见的高位端口，并留几个备选，
 # 启动时取第一个能独占绑定的。

@@ -37,7 +37,7 @@ python widget.py
 - Windows 安装包：放在 exe 旁边
 - macOS 磁盘映像：放在 `~/Library/Application Support/MemoCat`
 
-升级程序不会覆盖备忘。
+升级程序不会覆盖备忘。保存时保留最近五份备份，默认在数据目录同步 `memos_mirror.json`。Windows 上已有的旧版跨盘镜像会继续更新。要指定其他位置，可将环境变量 `MEMOCAT_MIRROR_DIR` 设为已存在且可写的目录。
 
 ## 打包
 
@@ -64,6 +64,8 @@ python scripts/build_mac.py
 
 `scripts/build_mac.py` 生成 `dist/猫咪备忘录.dmg`。打开后把 `猫咪备忘录.app` 拖进「应用程序」。网页编辑器打进 .app，备忘仍在用户目录。项目路径含中文时，打包用的 Python 环境要放在纯英文路径下，否则 PyInstaller 找不到 Qt 插件。
 
+在项目根目录运行 `python scripts/make_release_zip.py`，可将现有 Windows exe、使用说明、源码和完整动画素材打入 `dist/MemoCat_完整打包_YYYYMMDD.zip`。脚本不重新构建 exe，同日重跑会替换当天的 ZIP。
+
 ## 目录
 
 | 路径 | 内容 |
@@ -77,4 +79,5 @@ python scripts/build_mac.py
 | `scripts/` | 打包、安装、预览和 Windows 启动脚本 |
 | `dist/` | 构建产物（`猫咪备忘录.exe` / `猫咪备忘录.dmg`），不进 git |
 | `build/` | 打包中间文件，不进 git，可删 |
+| `tests/` | 数据保存、桌面交互和打包回归测试 |
 | `AGENTS.md` | 后续开发约定 |
