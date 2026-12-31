@@ -1,4 +1,4 @@
-"""在离屏 Qt 窗口中验证桌面操作，所有写入使用临时目录。"""
+"""在 Qt 测试窗口中验证桌面操作，所有写入使用临时目录。"""
 import os
 import subprocess
 import sys
@@ -7,7 +7,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Windows Qt 的 QMessageBox 会访问原生窗口接口，不能使用 offscreen。
+if sys.platform == "win32":
+    os.environ["QT_QPA_PLATFORM"] = "windows"
+else:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt5.QtCore import Qt, QTimer, QPoint, QEvent
 from PyQt5.QtGui import QMouseEvent
 from PyQt5.QtTest import QTest
@@ -18,9 +22,27 @@ from memocat import editor, panel, store
 
 
 class DesktopTests(unittest.TestCase):
+    wine = False
+
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+        if sys.platform == "win32" and cls.app.platformName() != "windows":
+            raise RuntimeError("Windows 弹窗测试需要 Qt windows 插件")
+
+    def activate(self, window, field=None):
+        # 无桌面的测试没有系统窗口管理器，原生桌面则必须等待真实的激活事件。
+        window.activateWindow()
+        if self.wine or self.app.platformName() == "offscreen":
+            self.app.setActiveWindow(window)
+        if field is not None:
+            field.setFocus()
+        # 等待焦点事件送达，避免只凭固定延迟发送快捷键。
+        for _ in range(100):
+            QTest.qWait(10)
+            if window.isActiveWindow() and (field is None or field.hasFocus()):
+                return
+        self.fail(f"窗口或输入框未获得焦点：{window.windowTitle()}")
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -737,8 +759,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
             self.addCleanup(widget.close)
             for key, modifier in ((Qt.Key_W, Qt.ControlModifier), (Qt.Key_Escape, Qt.NoModifier)):
                 widget.show()
-                widget.activateWindow()
-                QTest.qWait(35)
+                self.activate(widget)
                 QTest.keyClick(widget.focusWidget() or widget, key, modifier)
                 self.assertFalse(widget.isVisible(), widget.windowTitle())
                 self.assertTrue(self.cat.isVisible())
@@ -747,13 +768,14 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         window = editor.EditorWindow()
         self.addCleanup(window.close)
         window.show()
-        window.activateWindow()
-        QTest.qWait(35)
+        self.activate(window)
 
         def fill():
             dialog = self.app.activeModalWidget()
             if isinstance(dialog, editor.ItemDialog):
                 dialog.e_title.setText("快捷记录")
+                if self.wine:
+                    self.app.setActiveWindow(dialog)
                 dialog.e_note.setFocus()
                 dialog.e_note.setPlainText("第一行\n第二行")
                 QTest.keyClick(dialog.e_note, Qt.Key_S, Qt.ControlModifier)
@@ -771,8 +793,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         dialog = editor.ItemDialog(["工作"], {"title": "原内容"})
         self.addCleanup(dialog.accept)
         dialog.show()
-        dialog.activateWindow()
-        QTest.qWait(35)
+        self.activate(dialog, dialog.e_title)
         dialog.e_title.setText("草稿")
         choices = []
         def choose(text):

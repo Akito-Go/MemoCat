@@ -114,8 +114,9 @@ python3 scripts/build_windows.py
 - 仅生成 `dist/猫咪备忘录.exe`。将 exe 放在可写目录后双击运行。如需启用网页编辑器，请将 `assets/web/index.html` 复制到 exe 旁边。
 - 输入是当前工作区的源码，包括未提交的改动。要试打包并保留正式产物，可运行 `python3 scripts/build_windows.py --output build/windows-check`。
 - 首次运行从 NuGet、pip 软件源和 Debian 获取构建工具，需要联网。Apple 芯片 Mac 需能运行 `linux/amd64` 容器。工具镜像保存在本机，后续复用。需要重新下载 Windows 工具时加 `--refresh`。
-- 脚本在断网容器里用 Wine 运行 Windows Python 和 PyInstaller，验证 x64 程序、图标、Qt 插件、桌面功能模块和启动日志，通过后更新 EXE。Mac 的 DMG 保持不变。
-- Wine 仅做离屏启动检查。发布前仍需按 `AGENTS.md` 第 7 节在 Windows 实机验证交互和保存。
+- 只跑本地 Windows 回归可用 `python3 scripts/build_windows.py --test-only`。它在断网容器内用 Wine 和 Windows Python 检查存档保护、提醒、时间识别、编辑器快捷键及确认弹窗，不生成或替换 EXE。
+- 正式打包会先运行上述测试，再校验 x64 程序、图标、Qt 插件和核心模块。脚本启动新 EXE 处理临时备忘，检查日志、到期提醒回写、备份和镜像，全部通过才替换 EXE。Mac 的 DMG 保持不变。
+- 终端分别标出通过、失败、环境受限和未验证的项目。Wine 模拟窗口激活，发布前仍需按 `AGENTS.md` 第 7 节在 Windows 实机验证显示、焦点、托盘及安装升级。
 
 ### 在 Windows 上生成 exe 和安装
 

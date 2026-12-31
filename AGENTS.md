@@ -136,7 +136,7 @@ python scripts/build_mac.py
 2. 将 exe 放入 Windows 可写的测试目录，启动后检查 `widget.log` 中的 `cat shown`、`started via PyQt5`，确认没有 `EXCEPT` 或 `FATAL`。
 3. 检查悬停、拖动、双击打开编辑器和托盘操作。新建测试备忘，关闭并重开，核对保存内容、失败保护和备份轮转。
 4. 验证 Ctrl+N、Ctrl+S、Ctrl+F、Ctrl+W 和 Esc，检查快速记录、时间预览、组合筛选、猫头常驻、卡片延后和重启补提醒。安静模式保留到期提醒。
-5. 安装版另用 `scripts/install.py` 验证快捷方式、开机启动及升级保留 `%LOCALAPPDATA%\MemoCat` 下的原有数据。原生桌面验收与 Wine 离屏验证分别记录。
+5. 安装版另用 `scripts/install.py` 验证快捷方式、开机启动及升级保留 `%LOCALAPPDATA%\MemoCat` 下的原有数据。原生桌面验收与 Wine 无桌面回归分别记录。
 
 ## 8. 建议从哪读
 
@@ -149,4 +149,7 @@ python scripts/build_mac.py
 ## 9. 回归检查
 
 - 在项目根目录执行 `PYTHONPATH=src python -m unittest discover -s tests -v`。打包后还要打开对应安装包并检查 `widget.log`。
+- 在 Mac 上用 `python3 scripts/build_windows.py --test-only` 单独执行 Windows 回归。正式跨平台构建也会运行同一批用例。测试清单在 `tests/windows_checks.py`，新增依赖时同步更新 `stage()` 的文件清单。
+- Windows 测试使用 Qt 的 `windows` 插件。Qt 5.15.2 的 Windows 消息框需要原生窗口接口，勿改用 `offscreen`。仅在 Wine 容器或离屏测试中模拟激活，原生桌面需等待实际焦点。
+- Wine 回归预留 120 秒供容器首次初始化和测试，超时、必要用例跳过或缺少完成标记均中止打包。EXE 只在临时目录内处理到期测试数据，核对原始备份、提醒状态和镜像后再发布。不要将测试数据复制到交付目录。
 - 现有 exe 尚未在 Windows 实机验证。
