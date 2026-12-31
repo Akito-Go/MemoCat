@@ -33,10 +33,12 @@ python widget.py
 
 | 入口 | 行为与代码位置 |
 |---|---|
-| 悬停面板 | `panel.py` 根据备忘数量调整高度，支持完成、撤销完成、显示或隐藏完成项、置顶和取消置顶。 |
-| 猫头互动 | `pet.py` 处理单击摸头、右键喂食和玩毛线球。`interaction.py` 管理动作进度、道具和气泡文案。拖动中断互动，到期提醒优先。 |
+| 悬停面板 | `panel.py` 根据备忘数量调整高度，支持快速记录、完成与撤销、显隐完成项。面板与编辑器共用 `reminders.py` 的条目右键菜单。 |
+| 猫头互动 | `pet.py` 处理单击摸头、右键喂食和玩毛线球。`idle.py` 管理视线、动耳、歪头和空闲休息。`interaction.py` 管理动作进度、道具、气泡和完成反馈。拖动中断互动，到期提醒优先。 |
 | 位置与显隐 | `placement.py` 记录拖动位置并处理屏幕变化。`app.py` 的 `PetVisibility` 管理隐藏和托盘恢复。重启默认显示。 |
 | 编辑器 | 双击、右键、托盘和面板的「打开编辑器」共用 `editor.py` 的 `open_editor()`。 |
+| 快速记录与搜索 | `timing.py` 解析标题开头的时间并筛选提醒。`editor.py` 的 `TimeHint` 仅供新建弹窗和快速记录共用，手动选时优先。搜索匹配标题和备注。 |
+| 常驻与提醒 | `reminders.py` 的 `HeadNote` 展示一条未完成备忘，面板、互动和提醒优先。`ReminderCard` 合并到期事项，可逐条完成或延后。 |
 | 角标 | `pet.py` 统计全部未完成事项，超过 99 条显示 `99+`。紧急或到期待办触发红色角标。 |
 
 `settings.py` 提供猫头大小、安静模式和找回小猫。大小、安静模式、位置和面板的「隐藏完成」偏好由 `QSettings("MemoCat", "widget")` 保存，备忘内容由 `store.py` 管理。
@@ -48,6 +50,8 @@ python widget.py
 双击打开的是进程里的 Qt 窗口，不再调用浏览器。仅指定 `--web` 时启动本地 HTTP，用来提供 `assets/web/index.html` 和 `/api/memos`。四个端口从 `18765` 试到 `18768`，必须独占绑定。Windows 上如果打开地址复用，两个程序会抢同一个端口。四个端口都失败时，仅停用本轮 HTTP 服务。桌面小猫、原生编辑器与提醒继续运行。
 
 提醒由应用启动时的 `ReminderService` 负责，启动时补查一次，之后每 30 秒检查一次。读入 ISO 8601 和毫秒时间戳时统一按毫秒处理，单纯读取不改写文件。桌面与网页共用存档锁，网页携带读取时的 ETag 保存，过期时返回 412。
+
+`onHead` 标记常驻备忘，独立于列表置顶的 `pinned`。完成或删除时清除展示。通过 `store.snooze()` 延后时，在锁内核对当前记录和原提醒，更新 `remindAt` 并重置 `notified`。关闭卡片不改变待办。点击系统通知时清空筛选，显示未完成事项。
 
 主要代码：
 
@@ -74,7 +78,7 @@ assets/web/index.html
 
 ### 猫头、表情和图标
 
-`src/memocat/head.py` 按 360 × 343 的设计稿绘制三花猫。`_face()` 缓存固定底图，`_eye()` 只画眼睛。睁眼和半闭眼保留双点高光，自然闭眼为下弯弧线，开心闭眼为上扬弧线。闭眼时应露出连续毛斑和腮红，避免用纯色椭圆遮盖眼区。
+`src/memocat/head.py` 按 360 × 343 的设计稿绘制三花猫。`_face()` 缓存底图和耳朵姿态，动耳只重绘耳根以上的局部。`_eye()` 绘制眼睑和随视线移动的瞳孔、高光。睁眼和半闭眼保留双点高光，自然闭眼为下弯弧线，开心闭眼为上扬弧线。闭眼时应露出连续毛斑和腮红，避免用纯色椭圆遮盖眼区。
 
 - 桌面猫用 `expression()` 渲染眨眼和互动。编辑器、弹窗和托盘用 `open_head()` 取睁眼帧。
 - `scripts/build_exe.py` 和 `scripts/build_mac.py` 分别从 `head_image()` 生成 `build/app.ico` 和 `build/AppIcon.icns`。修改仓库里的静态图标不会改变已打包的程序。
@@ -128,10 +132,11 @@ python scripts/build_mac.py
 
 ## 7. Windows 包验收
 
-1. 核对 x64 GUI 程序、猫头图标、Qt 平台插件和启动日志。Windows 打包只输出 exe，完整源码 ZIP 由 `scripts/make_release_zip.py` 单独生成。
+1. 核对 x64 GUI 程序、猫头图标、Qt 平台插件、设置、空闲动作、时间识别、提醒等模块和启动日志。Windows 打包只输出 exe，完整源码 ZIP 由 `scripts/make_release_zip.py` 单独生成。
 2. 将 exe 放入 Windows 可写的测试目录，启动后检查 `widget.log` 中的 `cat shown`、`started via PyQt5`，确认没有 `EXCEPT` 或 `FATAL`。
 3. 检查悬停、拖动、双击打开编辑器和托盘操作。新建测试备忘，关闭并重开，核对保存内容、失败保护和备份轮转。
-4. 安装版另用 `scripts/install.py` 验证快捷方式、开机启动及升级保留 `%LOCALAPPDATA%\MemoCat` 下的原有数据。原生桌面验收与 Wine 离屏验证分别记录。
+4. 验证 Ctrl+N、Ctrl+S、Ctrl+F、Ctrl+W 和 Esc，检查快速记录、时间预览、组合筛选、猫头常驻、卡片延后和重启补提醒。安静模式保留到期提醒。
+5. 安装版另用 `scripts/install.py` 验证快捷方式、开机启动及升级保留 `%LOCALAPPDATA%\MemoCat` 下的原有数据。原生桌面验收与 Wine 离屏验证分别记录。
 
 ## 8. 建议从哪读
 

@@ -6,7 +6,14 @@
 
 一只陪你记事的桌面三花猫。悬停查看待办，双击打开编辑器。备忘和提醒保存在本机，支持 Windows 和 macOS。
 
-## 运行
+## 使用已打包的程序
+
+- **Windows x64** 将 `猫咪备忘录.exe` 放在可写目录，双击运行。升级时先退出小猫，在原目录替换 exe，保留旁边的备忘文件。
+- **macOS** 打开 `猫咪备忘录.dmg`，把应用拖到「应用程序」后启动。
+
+两端的桌面功能和快捷键见下文，也可查看[随包使用说明](assets/使用说明.txt)。
+
+## 从源码运行
 
 需要 Python 3.9 以上和 PyQt5。
 
@@ -85,7 +92,7 @@ python widget.py
 `memos.json` 和 `widget.log` 不进 git。
 
 - 源码运行：放在项目根目录
-- Windows 安装包：放在 exe 旁边
+- Windows 直接运行：放在 exe 旁边。通过安装脚本安装后，位于 `%LOCALAPPDATA%\MemoCat`
 - macOS 磁盘映像：放在 `~/Library/Application Support/MemoCat`
 
 升级程序不会覆盖备忘。保存时保留最近五份备份，默认在数据目录同步 `memos_mirror.json`。Windows 上已有的旧版跨盘镜像会继续更新。要指定其他位置，可将环境变量 `MEMOCAT_MIRROR_DIR` 设为已存在且可写的目录。
@@ -94,7 +101,7 @@ python widget.py
 
 ## 打包
 
-`dist/` 只放构建产物，不进 git。Windows 生成 `猫咪备忘录.exe`，macOS 生成 `猫咪备忘录.dmg`。`build/` 是打包中间目录，也可以删，下次打包会再生。
+`dist/` 只放构建产物，不进 git。Windows 生成 `猫咪备忘录.exe`，macOS 生成 `猫咪备忘录.dmg`。交付前将 `assets/使用说明.txt` 复制到 `dist/`。`build/` 是打包中间目录，也可以删，下次打包会再生。
 
 ### 在 Mac 上生成 Windows x64 EXE
 
@@ -107,7 +114,7 @@ python3 scripts/build_windows.py
 - 仅生成 `dist/猫咪备忘录.exe`。将 exe 放在可写目录后双击运行。如需启用网页编辑器，请将 `assets/web/index.html` 复制到 exe 旁边。
 - 输入是当前工作区的源码，包括未提交的改动。要试打包并保留正式产物，可运行 `python3 scripts/build_windows.py --output build/windows-check`。
 - 首次运行从 NuGet、pip 软件源和 Debian 获取构建工具，需要联网。Apple 芯片 Mac 需能运行 `linux/amd64` 容器。工具镜像保存在本机，后续复用。需要重新下载 Windows 工具时加 `--refresh`。
-- 脚本在断网容器里用 Wine 运行 Windows Python 和 PyInstaller，验证 x64 程序、图标、Qt 插件和启动日志，通过后更新 EXE。Mac 的 DMG 保持不变。
+- 脚本在断网容器里用 Wine 运行 Windows Python 和 PyInstaller，验证 x64 程序、图标、Qt 插件、桌面功能模块和启动日志，通过后更新 EXE。Mac 的 DMG 保持不变。
 - Wine 仅做离屏启动检查。发布前仍需按 `AGENTS.md` 第 7 节在 Windows 实机验证交互和保存。
 
 ### 在 Windows 上生成 exe 和安装
