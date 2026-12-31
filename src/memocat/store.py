@@ -66,6 +66,20 @@ def pin_key(item):
             item["remindAt"] if item.get("remindAt") is not None else float("inf"))
 
 
+def set_done(iid, done):
+    """在最新存档上应用明确的目标状态，过期操作不反转状态或轮转备份。"""
+    with lock:
+        doc = read_doc()
+        item = find_item(doc, iid)
+        if item is None or bool(item.get("done")) == done:
+            return
+        item["done"] = done
+        if done:
+            item["notified"] = True
+        # 撤销完成沿用原来的通知记录，重新设置提醒时间时才重置。
+        write_doc(doc)
+
+
 def toggle_pin(iid):
     with lock:
         doc = read_doc()

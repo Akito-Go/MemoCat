@@ -12,7 +12,7 @@ from .art import ACTS, CW, CH, _PX, _frames
 from .art.cute_head import _CUTE_HEAD
 from .config import CAT_W, CAT_H, asset_path
 from .draw import draw_pixels
-from .editor import open_editor
+from .editor import completion, open_editor
 from .interaction import DURATION, LINES, draw_prop, eyelid, pose
 from .style import action_menu, menu_icon
 from .store import DataError, read_doc
@@ -77,6 +77,7 @@ class BallWidget(QWidget):
         self._message_timer.timeout.connect(self._clear_message)
         self._badge_timer = QTimer(self)
         self._badge_timer.timeout.connect(self._refresh_badge)
+        completion().refreshed.connect(self._refresh_badge)
         self._badge_timer.start(1000)
         self._refresh_badge()
 

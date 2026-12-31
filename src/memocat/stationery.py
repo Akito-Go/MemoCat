@@ -23,6 +23,7 @@ ICONS = {
     "folder": '<path d="M2 19V5Q2 3 4 3H9L12 6H20Q22 6 22 8V19Q22 21 20 21H4Q2 21 2 19M2 10H22"/>',
     "edit": '<path d="M3 21L4 16L17 3Q19 1 21 3T21 7L8 20Z M14 6L18 10"/>',
     "delete": '<path d="M2 6H22M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17"/>',
+    "check": '<path stroke-width="2.6" d="M5 12L10 17L19 7"/>',
     "done": '<circle cx="12" cy="12" r="10"/><path d="M7 12L11 16L17 9"/>',
     "undo": '<circle fill="#749153" stroke="none" cx="12" cy="12" r="11"/><path stroke="white" d="M7 12L11 16L17 9"/>',
     "pin": '<path transform="rotate(15 12 12)" d="M12 15V22M6 5Q3 2 7 2H17Q21 2 18 5L16 6V11Q22 15 18 15H6Q2 15 8 11V6Z"/>',

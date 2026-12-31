@@ -2,9 +2,9 @@
 """原生备忘录编辑器（新建 / 编辑对话框 + 主窗口）。"""
 import time
 import traceback
-from functools import wraps
+from functools import lru_cache, wraps
 
-from PyQt5.QtCore import Qt, QSize
+from PyQt5.QtCore import Qt, QSize, QObject, pyqtSignal
 from PyQt5.QtGui import QPainter, QIcon, QPixmap
 from PyQt5.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea, QFrame,
@@ -17,7 +17,7 @@ from .config import U_NAMES, U_COLORS, asset_path
 from .draw import draw_pixels
 from .style import EDITOR_STYLE, DELETE_STYLE, ChoiceBox, ReminderEdit, Segments, ReminderSwitch, NotePaper
 from .stationery import icon, sticker, peeking_cat, empty_state
-from .store import DataError, lock, find_item, log, pin_key, read_doc, toggle_pin, write_doc
+from .store import DataError, lock, find_item, log, pin_key, read_doc, set_done, toggle_pin, write_doc
 
 
 def guard_data(action):
@@ -29,6 +29,21 @@ def guard_data(action):
         except DataError as exc:
             QMessageBox.warning(self, "猫咪备忘录", str(exc))
     return guarded
+
+
+class Completion(QObject):
+    refreshed = pyqtSignal()
+
+    def apply(self, iid, done):
+        set_done(iid, done)
+        # 即使条目已被其他入口处理或删除，也要让旧视图回读当前状态。
+        self.refreshed.emit()
+
+
+@lru_cache(maxsize=1)
+def completion():
+    """桌面各窗口共享，首次创建窗口时再初始化 Qt 对象。"""
+    return Completion()
 
 
 def open_editor():
@@ -278,6 +293,7 @@ class EditorWindow(QWidget):
 
         self.tip_lbl.setTextFormat(Qt.PlainText)
         self._read_failed = False
+        completion().refreshed.connect(self._refresh_if_visible)
         self.refresh()
 
     # ---- 数据操作
@@ -312,18 +328,13 @@ class EditorWindow(QWidget):
                 write_doc(doc)
             self.refresh()
 
+    def _refresh_if_visible(self):
+        if self.isVisible():
+            self.refresh()
+
     @guard_data
-    def _toggle_done(self, iid):
-        with lock:
-            doc = read_doc()
-            it = find_item(doc, iid)
-            if it is None:
-                return
-            it["done"] = not it.get("done")
-            if it["done"]:
-                it["notified"] = True
-            write_doc(doc)
-        self.refresh()
+    def _set_done(self, iid, done):
+        completion().apply(iid, done)
 
     @guard_data
     def _toggle_pin(self, iid):
@@ -477,7 +488,7 @@ class EditorWindow(QWidget):
 
             btn("编辑", "编辑这条备忘", lambda _, i=iid: self._edit(i), "edit")
             btn("完成" if not done_flag else "撤销", "撤销完成" if done_flag else "标记完成",
-                lambda _, i=iid: self._toggle_done(i), "done")
+                lambda _, i=iid, target=not done_flag: self._set_done(i, target), "done")
             btn("取消置顶" if pinned else "置顶", "取消置顶" if pinned else "置顶",
                 lambda _, i=iid: self._toggle_pin(i), "pin")
             btn("删除", "删除这条备忘",

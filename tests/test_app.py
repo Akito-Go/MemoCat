@@ -93,7 +93,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.assertTrue(store.read_doc()["items"][0]["pinned"])
         window._toggle_pin(item["id"])
         self.assertFalse(store.read_doc()["items"][0]["pinned"])
-        window._toggle_done(item["id"])
+        window._set_done(item["id"], True)
         self.assertTrue(store.read_doc()["items"][0]["done"])
 
     def test_stale_pin_does_not_rotate_backups(self):
@@ -524,3 +524,90 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.cat.show_pet()
         self.assertIsNone(self.cat._interaction)
         self.assertFalse(self.cat._msg)
+
+    def quick_button(self, row=0):
+        self.app.processEvents()
+        return self.panel.list_lay.itemAt(row).widget().findChild(QPushButton, "quickDone")
+
+    def test_panel_completion_syncs_editor_badge_and_reminders(self):
+        store.write_doc({"items": [{"id": "a", "title": "核对", "remindAt": 100,
+                                    "pinned": True, "notified": False, "note": "保留"}]})
+        window = editor.EditorWindow()
+        self.addCleanup(window.close)
+        window.show()
+        self.cat.show()
+        self.cat._refresh_badge()
+        self.panel._hide_done = False
+        self.panel.popup_at(self.cat)
+        row = self.panel.list_lay.itemAt(0).widget()
+        QTest.mouseClick(row, Qt.LeftButton)
+        self.assertFalse(store.read_doc()["items"][0].get("done"))
+        QTest.mouseClick(self.quick_button(), Qt.LeftButton)
+        saved = store.read_doc()["items"][0]
+        self.assertTrue(saved["done"] and saved["notified"] and saved["pinned"])
+        self.assertEqual(saved["note"], "保留")
+        self.assertEqual(self.cat._urgent, 0)
+        self.assertEqual(window.stat_lbl.text(), "0 条待办 · 1 条完成")
+        self.assertEqual(self.quick_button().toolTip(), "撤销完成")
+        QTest.mouseClick(self.quick_button(), Qt.LeftButton)
+        self.assertEqual(store.due_reminders(200), [])
+        self.assertEqual(self.cat._urgent, 1)
+        self.assertEqual(window.stat_lbl.text(), "1 条待办 · 0 条完成")
+        self.app.processEvents()
+        button = window.list_lay.itemAt(0).widget().findChild(QPushButton, "done")
+        QTest.mouseClick(button, Qt.LeftButton)
+        self.assertTrue(self.quick_button().property("completed"))
+        self.assertEqual(self.panel.count_lbl.text(), "0 条待办")
+        self.assertEqual(self.cat._urgent, 0)
+
+    def test_panel_quick_done_keeps_position_and_avoids_double_click(self):
+        store.write_doc({"items": [{"id": str(i), "title": str(i)} for i in range(4)]})
+        self.panel._hide_done = True
+        self.panel.popup_at(self.cat)
+        start = self.panel.geometry()
+        QTest.mouseClick(self.quick_button(), Qt.LeftButton)
+        next_button = self.quick_button()
+        QTest.mouseDClick(next_button, Qt.LeftButton)
+        QTest.mouseRelease(next_button, Qt.LeftButton)
+        self.assertEqual(self.panel.count_lbl.text(), "3 条待办")
+        for i in range(1, 4):
+            b = self.quick_button()
+            self.assertEqual(self.panel.geometry(), start)
+            self.assertEqual(b.accessibleName(), f"标记完成：{i}")
+            QTest.mouseClick(b, Qt.LeftButton)
+        self.app.processEvents()
+        self.assertEqual(self.panel.count_lbl.text(), "0 条待办")
+        self.assertEqual(self.panel.scroll.verticalScrollBar().maximum(), 0)
+        self.assertTrue(all(i["done"] for i in store.read_doc()["items"]))
+
+    def test_panel_failed_save_leaves_state_unchanged(self):
+        store.write_doc({"items": [{"id": "a", "title": "原文"}]})
+        self.cat._refresh_badge()
+        self.panel.popup_at(self.cat)
+        before = (self.root / "memos.json").read_bytes()
+        with patch.object(store.os, "replace", side_effect=OSError), \
+                patch.object(editor.QMessageBox, "warning") as warn:
+            QTest.mouseClick(self.quick_button(), Qt.LeftButton)
+            warn.assert_called_once()
+        self.assertEqual(before, (self.root / "memos.json").read_bytes())
+        self.assertEqual(self.cat._urgent, 1)
+        self.assertFalse(self.quick_button().property("completed"))
+        QTest.mouseClick(self.quick_button(), Qt.LeftButton)
+        self.assertTrue(store.read_doc()["items"][0]["done"])
+
+    def test_stale_panel_completion_never_reverses_newer_state(self):
+        store.write_doc({"items": [{"id": "a", "title": "甲"}]})
+        self.panel._hide_done = False
+        self.panel.popup_at(self.cat)
+        button = self.quick_button()
+        store.write_doc({"items": [{"id": "a", "title": "乙", "done": True}]})
+        with patch.object(store, "_write") as write:
+            QTest.mouseClick(button, Qt.LeftButton)
+            write.assert_not_called()
+        button = self.quick_button()
+        self.assertEqual(button.accessibleName(), "撤销完成：乙")
+        store.write_doc({"items": []})
+        with patch.object(store, "_write") as write:
+            QTest.mouseClick(button, Qt.LeftButton)
+            write.assert_not_called()
+        self.assertEqual(store.read_doc()["items"], [])

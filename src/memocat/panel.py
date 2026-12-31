@@ -2,7 +2,7 @@
 """悬停弹出的备忘录浏览面板。"""
 import time
 
-from PyQt5.QtCore import Qt, QTimer, QRectF, QSettings
+from PyQt5.QtCore import Qt, QTimer, QRectF, QSettings, QSize
 from PyQt5.QtGui import QColor, QPainter, QCursor, QTransform
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea,
@@ -11,12 +11,21 @@ from PyQt5.QtWidgets import (
 
 from .config import PANEL_W, PANEL_H, NOTE_PAD, U_NAMES, U_COLORS
 from .style import EDITOR_STYLE, action_menu, menu_icon
-from .stationery import artwork, sticker, empty_state
-from .editor import guard_data, open_editor
+from .stationery import artwork, sticker, empty_state, icon
+from .editor import completion, guard_data, open_editor
 from .store import DataError, find_item, pin_key, read_doc, toggle_pin
 
 
 EAR_SPACE = 16
+
+
+class QuickDoneButton(QPushButton):
+    def mouseDoubleClickEvent(self, event):
+        # 首次点击后列表会重新排序，避免双击的第二下误改移到此处的另一条备忘。
+        if event.button() == Qt.LeftButton:
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
 
 
 class PanelWidget(QWidget):
@@ -25,6 +34,7 @@ class PanelWidget(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self._anchor = None
+        self._needs_fit = False
         self.setFixedWidth(PANEL_W + NOTE_PAD * 2)
 
     def paintEvent(self, event):
@@ -61,6 +71,15 @@ class PanelWidget(QWidget):
             #cnt {background:#FFDABF; color:#623417; font-size:12px; padding:3px 9px; border-radius:10px;}
             QPushButton#primary {padding:6px 12px; font-size:13px;}
             QPushButton#ghost {padding:4px 10px; font-size:12px;}
+            QPushButton#quickDone {padding:0; background:#FFFCF6; border:2px solid #AC9175;
+                border-radius:12px;}
+            QPushButton#quickDone[completed="true"] {background:#749153; border-color:#749153;}
+            QPushButton#quickDone[completed="true"]:hover,
+            QPushButton#quickDone[completed="true"]:focus {background:#607D41; border-color:#47612C;}
+            QPushButton#quickDone[completed="true"]:pressed {background:#415D28;}
+            QPushButton#quickDone:hover, QPushButton#quickDone:focus {
+                background:#E2F1D6; border-color:#548343;}
+            QPushButton#quickDone:pressed {background:#B3D198; border-color:#365F2B;}
         """)
         root = QVBoxLayout(card)
         root.setContentsMargins(12, 12, 12, 12)
@@ -87,10 +106,10 @@ class PanelWidget(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumHeight(0)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea{border:none;background:transparent;}")
-        self.scroll.viewport().setStyleSheet("background:transparent;")
+        self.scroll.setStyleSheet("QScrollArea,#memoViewport,#memoList {border:none;background:transparent;}")
+        self.scroll.viewport().setObjectName("memoViewport")
         inner = QWidget()
-        inner.setStyleSheet("background:transparent;")
+        inner.setObjectName("memoList")
         self.list_lay = QVBoxLayout(inner)
         self.list_lay.setContentsMargins(0, 0, 0, 0)
         self.list_lay.setSpacing(5)
@@ -131,6 +150,8 @@ class PanelWidget(QWidget):
         self._hide_done = QSettings("MemoCat", "widget").value("hideDone", False, type=bool)
         self._menu_open = False               # 右键菜单打开期间禁止自动隐藏
         self._snapshot = None
+        self._hold_size = False
+        completion().refreshed.connect(self._completion_changed)
         self._init_window()
         self._init_ui()
         self._hide_timer = QTimer(self)
@@ -143,10 +164,26 @@ class PanelWidget(QWidget):
     def popup_at(self, ball):
         self._anchor = ball.frameGeometry()
         self.refresh()
+        if self._needs_fit:
+            self._fit_panel()
         self.show()
         self.raise_()
 
+    def _completion_changed(self):
+        if self.isVisible():
+            self.refresh()
+
+    @guard_data
+    def _set_done(self, iid, done):
+        # 在当前悬停期间固定窗口，避免列表缩短时下一次点击落到面板外。
+        self._hold_size = True
+        try:
+            completion().apply(iid, done)
+        finally:
+            self._hold_size = False
+
     def _fit_panel(self):
+        self._needs_fit = False
         # 先按可用宽度计算换行高度，再决定是否需要滚动。
         self.card.setFixedWidth(PANEL_W)
         self.card.ensurePolished()
@@ -305,7 +342,22 @@ class PanelWidget(QWidget):
             m_lbl.setStyleSheet("color:#68442F;font-size:12px;background:transparent;border:none;")
             m_lbl.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
             v.addWidget(m_lbl)
-            h.addLayout(v)
+            h.addLayout(v, 1)
+            if iid:
+                button = QuickDoneButton()
+                button.setObjectName("quickDone")
+                button.setProperty("completed", done_flag)
+                button.setFixedSize(24, 24)
+                button.setCursor(Qt.PointingHandCursor)
+                action = "撤销完成" if done_flag else "标记完成"
+                button.setToolTip(action)
+                button.setAccessibleName(f"{action}：{t_lbl.text()}")
+                if done_flag:
+                    button.setIcon(icon("check", "#FFFFFF"))
+                    button.setIconSize(QSize(20, 20))
+                button.clicked.connect(
+                    lambda _, i=iid, target=not done_flag: self._set_done(i, target))
+                h.addWidget(button)
             self.list_lay.addWidget(row)
             row.show()
         if self._hide_done and done:
@@ -315,4 +367,8 @@ class PanelWidget(QWidget):
             self.list_lay.addWidget(tip)
             tip.show()
         self.list_lay.addStretch(1)
-        self._fit_panel()
+        if self._hold_size:
+            # 仍有行可操作时暂缓收缩，空列表则立即为睡猫插画留出空间。
+            self._needs_fit = True
+        else:
+            self._fit_panel()
