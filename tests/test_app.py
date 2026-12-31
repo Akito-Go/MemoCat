@@ -128,6 +128,51 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
             self.assertEqual(send.call_count, 3)
             self.assertFalse(window.isVisible())
 
+    def test_calico_outline(self):
+        from memocat.head import expression
+
+        # 确认稿等宽 360 px 时耳根、颊部、下巴的左右边界，允许抗锯齿误差。
+        face = expression(0, False, 360).toImage()
+        self.assertEqual(face.height(), 343)
+        for y, left, right in ((60, 20, 338), (114, 26, 333), (125, 20, 339),
+                               (205, 0, 358), (260, 9, 349), (300, 35, 324),
+                               (320, 63, 295)):
+            row = [x for x in range(360) if face.pixelColor(x, y).alpha() >= 128]
+            self.assertAlmostEqual(row[0], left, delta=2)
+            self.assertAlmostEqual(row[-1], right, delta=2)
+
+        # 眼睛区域以外的像素（包括毛斑、腮红和透明边缘）必须一致。
+        for fraction, happy in ((.5, False), (1, False), (1, True)):
+            other = expression(fraction, happy, 360).toImage()
+            for rect in ((0, 0, 360, 106), (0, 272, 360, 71), (0, 106, 37, 166),
+                         (163, 106, 31, 166), (320, 106, 40, 166)):
+                self.assertEqual(face.copy(*rect), other.copy(*rect))
+
+    def test_calico_expressions(self):
+        from memocat.head import expression
+
+        def frame(fraction, happy=False):
+            return expression(fraction, happy, 360).toImage()
+
+        opened, half, rest, smile = frame(0), frame(.5), frame(1), frame(1, True)
+        for x in (100, 257):
+            # 大小高光在瞳孔内，半闭眼时随上眼睑下移。
+            for image, y in ((opened, 156), (half, 197)):
+                self.assertLess(image.pixelColor(x, y - 2).lightness(), 100)
+                for dx, dy in ((-16, 0), (2, 4)):
+                    self.assertGreater(image.pixelColor(x + dx, y + dy).lightness(), 240)
+            # 上眼区露出毛斑，下眼区恢复脸颊，不能残留椭圆眼圈。
+            for image in (half, rest, smile):
+                self.assertLess(image.pixelColor(x, 124).lightness(), 190)
+                self.assertEqual(image.pixelColor(x, 268), rest.pixelColor(x, 268))
+                self.assertGreater(image.pixelColor(x, 268).lightness(), 200)
+            self.assertLess(rest.pixelColor(x, 227).lightness(), 90)
+            self.assertLess(smile.pixelColor(x, 178).lightness(), 90)
+            self.assertGreater(rest.pixelColor(x, 178).lightness(), 200)
+            self.assertGreater(smile.pixelColor(x, 227).lightness(), 200)
+        self.assertEqual(frame(.89), rest)
+        self.assertEqual(frame(0, True), opened)
+
     def test_idle_blink_and_badge(self):
         self.assertFalse(self.cat._anim.isActive())
         self.cat._blink_timer.stop()

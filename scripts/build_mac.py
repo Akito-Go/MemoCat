@@ -18,24 +18,20 @@ APP_NAME = "猫咪备忘录"
 
 
 def make_icns():
-    """从 app.ico 最大一帧做方形 icns。失败则返回空，打包仍继续。"""
-    from PIL import Image
+    """直接使用桌面猫的睁眼帧，避免旧图标和桌面形象不一致。"""
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtGui import QImage, QPainter
 
-    im = Image.open(os.path.join(ROOT, "assets", "app.ico"))
-    best = None
-    i = 0
-    try:
-        while True:
-            im.seek(i)
-            frame = im.convert("RGBA")
-            if best is None or frame.size[0] * frame.size[1] > best.size[0] * best.size[1]:
-                best = frame
-            i += 1
-    except EOFError:
-        pass
-    side = max(best.size)
-    canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    canvas.paste(best, ((side - best.width) // 2, (side - best.height) // 2), best)
+    sys.path.insert(0, SRC)
+    from memocat.head import head_image
+
+    head = head_image()
+    side = head.width()
+    canvas = QImage(side, side, QImage.Format_ARGB32_Premultiplied)
+    canvas.fill(Qt.transparent)
+    painter = QPainter(canvas)
+    painter.drawImage(0, (side - head.height()) // 2, head)
+    painter.end()
 
     iconset = os.path.join(ROOT, "build", "AppIcon.iconset")
     if os.path.isdir(iconset):
@@ -54,7 +50,7 @@ def make_icns():
         (1024, "icon_512x512@2x.png"),
     ]
     for size, name in specs:
-        canvas.resize((size, size), Image.Resampling.NEAREST).save(os.path.join(iconset, name))
+        canvas.scaledToWidth(size, Qt.SmoothTransformation).save(os.path.join(iconset, name))
     icns = os.path.join(ROOT, "build", "AppIcon.icns")
     r = subprocess.run(["iconutil", "-c", "icns", iconset, "-o", icns])
     if r.returncode != 0 or not os.path.exists(icns):

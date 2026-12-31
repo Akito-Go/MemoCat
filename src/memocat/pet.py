@@ -10,10 +10,11 @@ from PyQt5.QtWidgets import QApplication, QWidget
 
 from .art import ACTS, CW, CH, _PX, _frames
 from .art.cute_head import _CUTE_HEAD
-from .config import CAT_W, CAT_H, asset_path
+from .config import CAT_W, CAT_H
 from .draw import draw_pixels
 from .editor import completion, open_editor
-from .interaction import DURATION, LINES, draw_prop, eyelid, pose
+from .head import expression, open_head
+from .interaction import DURATION, LINES, draw_prop, pose
 from .style import action_menu, menu_icon
 from .store import DataError, read_doc
 
@@ -63,11 +64,7 @@ class BallWidget(QWidget):
         self._head_mode = True       # 猫头互动与历史全身动作独立
         for _i, _f in enumerate(self._head_frames()):
             _frames["head_%d" % _i] = _f
-        # 大头模式贴图：平滑卡通猫头（替代像素帧）
-        self._head_pix = QPixmap(asset_path("head_calico.png"))
-        # 大头模式眨眼：眼区坐标（按贴图实测硬编码）+ 眼皮色 + 眨眼时间轴
-        self._head_eyes = [(0.09, 0.295, 0.455, 0.843), (0.54, 0.295, 0.908, 0.843)]
-        self._head_lid = self._sample_lid_color()
+        self._head_pix = open_head()
         self._blink_t0 = None
         self._blink_timer = QTimer(self)
         self._blink_timer.setSingleShot(True)
@@ -96,17 +93,6 @@ class BallWidget(QWidget):
         self._schedule_act()
 
     # ---------------- 大头模式眨眼
-    def _sample_lid_color(self):
-        """采样左眼圈上部的奶油色，作为眨眼眼皮颜色（盖住瞳孔）"""
-        if self._head_pix.isNull():
-            return QColor(250, 244, 220)
-        img = self._head_pix.toImage()
-        w, h = img.width(), img.height()
-        c = img.pixelColor(int(w * 0.27), int(h * 0.32))
-        if c.alpha() > 200 and c.red() > 200:
-            return QColor(c)
-        return QColor(250, 244, 220)
-
     def _start_blink(self):
         self._blink_t0 = time.monotonic()
         self._anim.start(33)
@@ -323,6 +309,11 @@ class BallWidget(QWidget):
         等比缩到 62% 居中，静止单帧——没有任何动作"""
         seq = []
         for g in (_CUTE_HEAD,):
+            # 只给备用像素猫头的副本加高光，保留原始帧。
+            g = list(g)
+            for x in (13, 27):
+                g[17] = g[17][:x] + "WWKW" + g[17][x + 4:]
+                g[18] = g[18][:x] + "WW" + g[18][x + 2:]
             rows, cols = len(g), max(len(r) for r in g)
             scale = min(CH / rows, CW / cols) * 0.62   # 缩小：约六成大小
             nr, nc = max(1, round(rows * scale)), max(1, round(cols * scale))
@@ -418,42 +409,13 @@ class BallWidget(QWidget):
                 center = QPointF(ox + fw / 2, oy + fh / 2)
                 progress = min(1., (time.monotonic() - self._interaction_start) / DURATION[self._interaction])
                 dy, angle, frac = pose(self._interaction, progress)
-                p.setRenderHint(QPainter.SmoothPixmapTransform)
                 p.translate(center.x(), center.y() + dy)
                 p.rotate(angle)
                 p.translate(-center)
-                p.drawPixmap(QRectF(ox, oy, fw, fh), pm, QRectF(pm.rect()))
-            else:
-                p.drawPixmap(ox, oy, pm.scaled(fw, fh,
-                             Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            # 眨眼：奶油色眼皮沿眼圈椭圆从上往下盖住瞳孔再睁开，
-            # 闭眼时沿眼睛下缘画一条深棕弧线
-            if frac and frac > 0.03 and self._head_eyes:
-                p.setRenderHint(QPainter.Antialiasing)
-                lid = self._head_lid
-                lash = QColor(58, 40, 27)
-                for (fx0, fy0, fx1, fy1) in self._head_eyes:
-                    ex = ox + fx0 * fw
-                    ey = oy + fy0 * fh
-                    ew = (fx1 - fx0) * fw
-                    eh = (fy1 - fy0) * fh
-                    if self._interaction:
-                        eyelid(p, QRectF(ex, ey, ew, eh), frac, lid)
-                        continue
-                    lid_y = ey + frac * eh
-                    p.save()
-                    p.setClipRect(QRectF(0, 0, w, lid_y))
-                    p.setPen(Qt.NoPen)
-                    p.setBrush(lid)
-                    p.drawEllipse(QRectF(ex, ey, ew, eh))
-                    p.restore()
-                    if frac > 0.85:
-                        # 闭眼缝：眼睛下半部的下弯弧线（∪ 形闭眼）
-                        p.setBrush(Qt.NoBrush)
-                        p.setPen(QPen(lash, max(2.0, ew * 0.045)))
-                        p.drawArc(QRectF(ex + ew * 0.12, ey + eh * 0.30,
-                                         ew * 0.76, eh * 0.62),
-                                  0, -180 * 16)
+            pm = expression(frac or 0., self._interaction in ("pet", "eat"),
+                            round(fw * self.devicePixelRatioF()))
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawPixmap(QRectF(ox, oy, fw, fh), pm, QRectF(pm.rect()))
             p.restore()
             if self._interaction:
                 draw_prop(p, self._interaction, progress, center)

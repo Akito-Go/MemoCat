@@ -6,7 +6,7 @@ from PyQt5.QtGui import QIcon, QPainter, QPixmap
 from PyQt5.QtSvg import QSvgRenderer
 from PyQt5.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from .config import asset_path
+from .head import open_head
 
 
 PAW = """
@@ -49,7 +49,7 @@ SLEEP = """
 <path fill="#ec9034" stroke="none" d="M81 23Q119 26 125 57Q119 47 101 44Q84 41 81 23"/>
 <g fill="#ffb7a7" stroke="none" opacity=".6">
 <ellipse cx="45" cy="75" rx="9" ry="4"/><ellipse cx="111" cy="75" rx="9" ry="4"/></g>
-<path stroke-width="4" d="M44 62Q56 74 69 62M87 62Q100 74 113 62"/>
+<path stroke-width="3.2" d="M44 62Q56 73 69 62M87 62Q100 73 113 62"/>
 <g transform="translate(39 84)">%s</g><g transform="translate(87 84)">%s</g>
 <path fill="#fff0db" d="M159 63Q178 71 164 94Q151 111 117 104C105 101 106 81 121 82Q150 88 149 71Z"/>
 <path fill="#292522" stroke="none" d="M121 83Q126 93 119 103C105 102 108 81 121 83M147 78Q155 76 166 88Q173 68 159 63Q149 62 147 78"/>
@@ -105,7 +105,7 @@ def peeking_cat():
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.SmoothPixmapTransform)
-    p.drawPixmap(20, 0, 136, 128, QPixmap(asset_path("head_calico.png")))
+    p.drawPixmap(20, 0, open_head(136))
     for x in (4, 111):
         p.drawPixmap(x, 96, 61, 44, artwork("foot"))
     p.end()

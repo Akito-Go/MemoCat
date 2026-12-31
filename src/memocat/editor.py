@@ -13,7 +13,8 @@ from PyQt5.QtWidgets import (
 )
 
 from .art import FRAME_SIT
-from .config import U_NAMES, U_COLORS, asset_path
+from .config import U_NAMES, U_COLORS
+from .head import open_head
 from .draw import draw_pixels
 from .style import EDITOR_STYLE, DELETE_STYLE, ChoiceBox, ReminderEdit, Segments, ReminderSwitch, NotePaper
 from .stationery import icon, sticker, peeking_cat, empty_state
@@ -237,9 +238,9 @@ class EditorWindow(QWidget):
         head = QHBoxLayout()
         head.setSpacing(12)
         logo = QLabel()
-        head_image = QPixmap(asset_path("head_calico.png"))
+        head_image = open_head(98)
         if not head_image.isNull():
-            scaled = head_image.scaledToWidth(98, Qt.SmoothTransformation)
+            scaled = QPixmap(head_image)
             scaled.setDevicePixelRatio(2)
             logo.setPixmap(scaled)
         else:
@@ -498,6 +499,9 @@ class EditorWindow(QWidget):
 
 
 def make_icon():
+    head = open_head()
+    if not head.isNull():
+        return QIcon(head)
     pm = QPixmap(75, 51)
     pm.fill(Qt.transparent)
     p = QPainter(pm)

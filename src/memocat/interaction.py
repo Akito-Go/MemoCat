@@ -37,37 +37,6 @@ def pose(kind, t):
     return 0, roll(t) * .20 * follow, 0
 
 
-def eyelid(p, eye, fraction, color):
-    """闭眼时让上眼睑沿弧线下移，睁开时沿原路收回。"""
-    p.save()
-    p.setRenderHint(QPainter.Antialiasing)
-    p.translate(eye.center())
-    rx, ry = eye.width() / 2, eye.height() / 2
-    edge = -ry + (ry + 3) * fraction
-    lid = QPainterPath()
-    lid.moveTo(-rx, -ry)
-    lid.lineTo(rx, -ry)
-    lid.lineTo(rx, edge)
-    lid.quadTo(0, edge - 7 * fraction, -rx, edge)
-    mask = QPainterPath()
-    mask.addEllipse(QRectF(-rx, -ry, rx * 2, ry * 2))
-    p.setClipPath(mask)
-    p.fillPath(lid, color)
-    bottom = ry - (ry - 3) * fraction
-    lower = QPainterPath()
-    lower.moveTo(-rx, ry)
-    lower.lineTo(rx, ry)
-    lower.lineTo(rx, bottom)
-    lower.quadTo(0, bottom - 7 * fraction, -rx, bottom)
-    p.fillPath(lower, color)
-    p.setOpacity(min(1., fraction * 2))
-    lash = QPainterPath(QPointF(-rx * .72, edge))
-    lash.quadTo(0, edge - 6 * fraction, rx * .72, edge)
-    p.setPen(QPen(QColor("#42281B"), 1.8, Qt.SolidLine, Qt.RoundCap))
-    p.drawPath(lash)
-    p.restore()
-
-
 def heart(p, t):
     p.translate(-35 + 2 * sin(t * pi), -3 - 25 * t)
     size = ease(t, .12, .42) * (1 - ease(t, .78, 1))
