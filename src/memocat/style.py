@@ -1,7 +1,8 @@
 """桌面菜单和原生编辑器共用的暖色样式。"""
-from PyQt5.QtCore import Qt, QRectF
+from PyQt5.QtCore import Qt, QRectF, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from PyQt5.QtWidgets import QMenu, QComboBox, QDateTimeEdit
+from PyQt5.QtWidgets import (QMenu, QComboBox, QDateTimeEdit, QButtonGroup,
+                             QWidget, QHBoxLayout, QPushButton, QCheckBox, QTextEdit)
 
 
 def menu_icon(kind):
@@ -78,11 +79,99 @@ class ReminderEdit(_Dropdown, QDateTimeEdit):
     pass
 
 
+class Segments(QWidget):
+    currentIndexChanged = pyqtSignal(int)
+
+    def __init__(self, names, urgency=False):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8 if urgency else 0)
+        self.group = QButtonGroup(self)
+        for i, name in enumerate(names):
+            b = QPushButton(name)
+            b.setAutoDefault(False)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setMinimumWidth(68)
+            self.group.addButton(b, i)
+            layout.addWidget(b, 1)
+            if urgency:
+                bg = ["#FFE2DB", "#FFEAD4", "#F3EED9", "#F5EFDF"][i]
+                selected = "background:#BD4C11;color:white;border-color:#A93E08;"
+                corners = "border-radius:10px;"
+            else:
+                bg = "#FFFAF2"
+                selected = "background:#FFD8B6;border-color:#C69065;"
+                side = ("left", "", "right")[i]
+                corners = "border-radius:0;"
+                if side:
+                    corners += f"border-top-{side}-radius:9px;border-bottom-{side}-radius:9px;"
+            b.setStyleSheet(
+                "QPushButton{background:%s;padding:6px 9px;color:#492915;%s}"
+                "QPushButton:checked{%s font-weight:bold;}"
+                "QPushButton:hover,QPushButton:focus{border-color:#AE521C;}"
+                "QPushButton:pressed{background:#EFB182;color:#492915;border-color:#934313;}"
+                "QPushButton:checked:pressed{background:#91360E;color:white;}"
+                % (bg, corners, selected))
+        self.group.buttonToggled[int, bool].connect(self._changed)
+        self.setCurrentIndex(0)
+
+    def _changed(self, index, checked):
+        if checked:
+            self.currentIndexChanged.emit(index)
+
+    def setCurrentIndex(self, index):
+        self.group.button(index).setChecked(True)
+
+    def currentIndex(self):
+        return self.group.checkedId()
+
+
+class ReminderSwitch(QCheckBox):
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(46, 28)
+        self.setAccessibleName("提醒我")
+        self.setToolTip("提醒我")
+        self.setCursor(Qt.PointingHandCursor)
+
+    def hitButton(self, point):
+        return self.rect().contains(point)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor("#673719"), 1.5) if self.hasFocus() else Qt.NoPen)
+        track = "#C95212" if self.isChecked() else "#AA9A8B"
+        if self.isDown():
+            track = "#8E3612" if self.isChecked() else "#6F5847"
+        p.setBrush(QColor(track))
+        p.drawRoundedRect(QRectF(1, 2, 44, 24), 12, 12)
+        p.setPen(Qt.NoPen)
+        p.setBrush(Qt.white)
+        p.drawEllipse(23 if self.isChecked() else 3, 4, 20, 20)
+        p.end()
+
+
+class NotePaper(QTextEdit):
+    def paintEvent(self, event):
+        p = QPainter(self.viewport())
+        p.setPen(QColor("#F1E5D8"))
+        step = self.fontMetrics().lineSpacing()
+        start = int(self.document().documentMargin()) - self.verticalScrollBar().value() % step
+        for y in range(start + step, self.viewport().height(), step):
+            p.drawLine(3, y, self.viewport().width() - 3, y)
+        p.end()
+        super().paintEvent(event)
+
+
 EDITOR_STYLE = """
-    QWidget#editor, QDialog {background:#FBF8F3;}
-    QLabel, QCheckBox {color:#51463C; background:transparent; font-size:13px;}
+    QWidget#editor, QDialog {background:#FFF8EE;}
+    QLabel, QCheckBox {color:#50301F; background:transparent; font-size:13px;}
+    QDialog#item > QLabel {font-weight:bold;font-size:14px;}
     QLineEdit, QTextEdit, QComboBox, QDateTimeEdit {
-        background:white; color:#332B26; border:1px solid #D9CFC4;
+        background:white; color:#332B26; border:1px solid #D5BCA5;
         selection-background-color:#F6D6B8; selection-color:#452916;
         font-size:14px; border-radius:7px; padding:6px 10px; min-height:20px;
     }
@@ -92,21 +181,30 @@ EDITOR_STYLE = """
     QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QDateTimeEdit:focus {
         border-color:#B85A26;}
     QDateTimeEdit:disabled {color:#847B72; background:#F2EFEA;}
-    QPushButton {background:white; border:1px solid #D9CFC4; color:#59483B;
+    QPushButton {background:white; border:1px solid #D5BCA5; color:#59483B;
         border-radius:7px; padding:7px 15px; font-size:13px;}
     QPushButton:hover, QPushButton:focus {background:#F9E8D9; border-color:#C98459;}
-    QPushButton:pressed {background:#F3D5B9;}
-    QPushButton#primary {background:#AE4818; color:white; font-weight:bold;
-        border:1px solid #AE4818; padding:8px 19px; font-size:14px;}
+    QPushButton:pressed {background:#EEC3A0; border-color:#A35F32;}
+    QPushButton#primary {background:#BC4A0D; color:white; font-weight:bold;
+        border:1px solid #BC4A0D; padding:8px 19px; font-size:14px;}
     QPushButton#primary:hover, QPushButton#primary:focus {background:#8E3612;}
     QPushButton#primary:pressed {background:#732D11;}
-    QPushButton[rowAction="true"] {background:transparent; border:none;
-        padding:5px 8px; border-radius:5px;}
+    QPushButton[rowAction="true"] {background:#FFFAF3; border:1px solid #E8D5C1;
+        padding:4px; border-radius:8px;}
     QPushButton[rowAction="true"]:hover, QPushButton[rowAction="true"]:focus {
-        background:#F2EAE0;}
-    QPushButton#done[rowAction="true"] {color:#226249; background:#E6F3EB;}
-    QPushButton#done:hover, QPushButton#done:focus {background:#CFE9DB;}
-    QPushButton#delete {color:#A63B32;}
-    QPushButton#delete:hover, QPushButton#delete:focus {background:#FBE7E2;}
+        background:#FCE6CF; border-color:#CB9160;}
+    QPushButton[rowAction="true"]:pressed {background:#EDBC8F; border-color:#AD6231;}
+    QPushButton#delete:hover, QPushButton#delete:focus {background:#FBE7E2; border-color:#CD7666;}
+    QPushButton#delete:pressed {background:#F2ABA1; border-color:#B63D2D;}
+    QPushButton#ghost {color:#4D5E2C; border-color:#929960; background:#FFF9EC;}
+    QPushButton#ghost:hover, QPushButton#ghost:focus {background:#F1ECCD;}
+    QPushButton#ghost:pressed {background:#D7DCB1; border-color:#62703D;}
     QScrollArea {border:none; background:transparent;}
+"""
+
+DELETE_STYLE = """
+    QPushButton {background:#B63D2D; color:white; border:1px solid #A63022;
+        border-radius:8px; font-weight:bold; padding:8px 15px;}
+    QPushButton:hover, QPushButton:focus {background:#992E22;}
+    QPushButton:pressed {background:#732116; border-color:#601A11;}
 """

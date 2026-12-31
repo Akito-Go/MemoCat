@@ -3,7 +3,7 @@
 import time
 
 from PyQt5.QtCore import Qt, QTimer, QRectF, QSettings
-from PyQt5.QtGui import QColor, QPainter, QCursor
+from PyQt5.QtGui import QColor, QPainter, QCursor, QTransform
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea,
     QFrame, QPushButton, QSizePolicy,
@@ -11,8 +11,12 @@ from PyQt5.QtWidgets import (
 
 from .config import PANEL_W, PANEL_H, NOTE_PAD, U_NAMES, U_COLORS
 from .style import EDITOR_STYLE, action_menu, menu_icon
+from .stationery import artwork, sticker, empty_state
 from .editor import guard_data, open_editor
 from .store import DataError, find_item, pin_key, read_doc, toggle_pin
+
+
+EAR_SPACE = 16
 
 
 class PanelWidget(QWidget):
@@ -29,6 +33,11 @@ class PanelWidget(QWidget):
         偶发重绘残影，手绘投影没有这个副作用。"""
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawPixmap(34, 1, 53, 35, artwork("ear", "#282322"))
+        p.drawPixmap(self.width() - 87, 1, 53, 35, artwork("ear", "#ED9234").transformed(
+            QTransform().scale(-1, 1)))
+        p.translate(0, EAR_SPACE)
         p.setPen(Qt.NoPen)
         layers = 12
         for i in range(layers, 0, -1):
@@ -45,11 +54,11 @@ class PanelWidget(QWidget):
 
     def _init_ui(self):
         self.card = card = QFrame(self)
-        card.move(NOTE_PAD, NOTE_PAD)
+        card.move(NOTE_PAD, NOTE_PAD + EAR_SPACE)
         card.setObjectName("card")
         card.setStyleSheet(EDITOR_STYLE + """
-            #card {background:#FBF8F3; border-radius:14px;}
-            #cnt {color:#776A5F; font-size:12px;}
+            #card {background:#FFF8EE; border:2px solid #996D50; border-radius:16px;}
+            #cnt {background:#FFDABF; color:#623417; font-size:12px; padding:3px 9px; border-radius:10px;}
             QPushButton#primary {padding:6px 12px; font-size:13px;}
             QPushButton#ghost {padding:4px 10px; font-size:12px;}
         """)
@@ -63,6 +72,7 @@ class PanelWidget(QWidget):
         title.setStyleSheet("font-size:16px;font-weight:bold;color:#36271E;background:transparent;")
         self.count_lbl = QLabel("0 条待办")
         self.count_lbl.setObjectName("cnt")
+        head.addWidget(sticker("paw", 20, "#F67652"))
         head.addWidget(title)
         head.addWidget(self.count_lbl)
         head.addStretch(1)
@@ -100,6 +110,8 @@ class PanelWidget(QWidget):
         self.b_hide.clicked.connect(self._toggle_hide_done)
         foot.addWidget(self.b_hide)
         foot.addStretch(1)
+        foot.addWidget(sticker("paw", 16, "#F8A274"), 0, Qt.AlignTop)
+        foot.addWidget(sticker("paw", 16, "#F8A274"), 0, Qt.AlignBottom)
         root.addLayout(foot)
 
     def _open_editor(self):
@@ -136,27 +148,28 @@ class PanelWidget(QWidget):
 
     def _fit_panel(self):
         # 先按可用宽度计算换行高度，再决定是否需要滚动。
+        self.card.setFixedWidth(PANEL_W)
         self.card.ensurePolished()
         layout = self.card.layout()
         margins = layout.contentsMargins()
-        width = PANEL_W - margins.left() - margins.right()
-        fixed = (margins.top() + margins.bottom() + 2 * layout.spacing()
+        width = self.card.contentsRect().width() - margins.left() - margins.right()
+        fixed = (2 * self.card.frameWidth() + margins.top() + margins.bottom() + 2 * layout.spacing()
                  + layout.itemAt(0).sizeHint().height() + layout.itemAt(2).sizeHint().height())
         content = max(self.list_lay.heightForWidth(width), self.list_lay.minimumSize().height())
-        height = min(PANEL_H, fixed + max(44, content))
+        height = min(PANEL_H - EAR_SPACE, fixed + max(44, content))
         ball = self._anchor
         if ball is not None:
             screen = (QApplication.screenAt(ball.center()) or QApplication.primaryScreen()).availableGeometry()
-            above = ball.top() - screen.top() - NOTE_PAD - 14
-            below = screen.bottom() - ball.bottom() - NOTE_PAD - 14
+            above = ball.top() - screen.top() - NOTE_PAD - 14 - EAR_SPACE
+            below = screen.bottom() - ball.bottom() - NOTE_PAD - 14 - EAR_SPACE
             height = min(height, max(above, below, fixed + 44))
             x = ball.right() + 1 - PANEL_W - NOTE_PAD
             x = max(screen.left() + 8, min(x, screen.right() + 1 - self.width() - 8))
-            y = (ball.top() - height - 6 - NOTE_PAD if height <= above or above >= below
+            y = (ball.top() - height - 6 - NOTE_PAD - EAR_SPACE if height <= above or above >= below
                  else ball.bottom() + 7 - NOTE_PAD)
             self.move(x, y)
         self.card.setFixedSize(PANEL_W, height)
-        self.setFixedHeight(height + 2 * NOTE_PAD)
+        self.setFixedHeight(height + 2 * NOTE_PAD + EAR_SPACE)
 
     def cancel_hide(self):
         self._hide_timer.stop()
@@ -232,12 +245,9 @@ class PanelWidget(QWidget):
                 w.hide()
                 w.deleteLater()
         if not rows:
-            if self._hide_done and done:
-                empty = QLabel("手头没有待办啦～\n已隐藏 %d 条已完成事项" % len(done))
-            else:
-                empty = QLabel("暂无备忘\n双击小猫打开编辑器添加")
-            empty.setAlignment(Qt.AlignCenter)
-            empty.setStyleSheet("color:#71645B;font-size:13px;padding:5px 0;")
+            hint = ("已隐藏 %d 条已完成事项" % len(done) if done
+                    else "双击小猫，记下新鲜事")
+            empty = empty_state("今天没有待办啦～", hint)
             self.list_lay.addWidget(empty)
             empty.show()
             self.list_lay.addStretch(1)
@@ -250,8 +260,8 @@ class PanelWidget(QWidget):
             row = QFrame()
             row.setObjectName("memo")
             row.setStyleSheet("#memo{background:%s;border:1px solid %s;border-radius:10px;}"
-                              % ("#FFF2DF" if pinned else "#FFFFFF",
-                                 "#EDCBA4" if pinned else "#EAE3D9"))
+                              % ("#FFE7C8" if pinned else "#FFFFFF",
+                                 "#E9AF72" if pinned else "#E5D5C5"))
             # 右键单条：置顶 / 取消置顶
             iid = str(it.get("id") or "")
             if iid:
@@ -276,7 +286,7 @@ class PanelWidget(QWidget):
             f.setStrikeOut(done_flag)
             t_lbl.setFont(f)
             t_lbl.setStyleSheet("color:%s;font-size:14px;background:transparent;border:none;"
-                                % ("#796F66" if done_flag else "#2D2C28"))
+                                % ("#796F66" if done_flag else "#482616"))
             v.addWidget(t_lbl)
             meta_bits = [str(it.get("cat", "")), U_NAMES[u]]
             if pinned:
@@ -292,7 +302,7 @@ class PanelWidget(QWidget):
             m_lbl = QLabel(" · ".join(b for b in meta_bits if b))
             m_lbl.setTextFormat(Qt.PlainText)
             m_lbl.setWordWrap(True)
-            m_lbl.setStyleSheet("color:#71645B;font-size:12px;background:transparent;border:none;")
+            m_lbl.setStyleSheet("color:#68442F;font-size:12px;background:transparent;border:none;")
             m_lbl.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
             v.addWidget(m_lbl)
             h.addLayout(v)
@@ -301,7 +311,7 @@ class PanelWidget(QWidget):
         if self._hide_done and done:
             tip = QLabel("… 已隐藏 %d 条已完成事项" % len(done))
             tip.setAlignment(Qt.AlignCenter)
-            tip.setStyleSheet("color:#71645B;font-size:12px;background:transparent;padding:4px 0;")
+            tip.setStyleSheet("color:#68442F;font-size:12px;background:transparent;padding:4px 0;")
             self.list_lay.addWidget(tip)
             tip.show()
         self.list_lay.addStretch(1)

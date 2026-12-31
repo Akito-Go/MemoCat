@@ -287,3 +287,69 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
                    if image.pixelColor(x, y).alpha() > 200 and image.pixelColor(x, y).red() < 150]
             self.assertGreater(min(ink), 2 * ratio)
             self.assertLess(max(ink), image.width() - 2 * ratio)
+
+    def test_segmented_controls_and_reminder_round_trip(self):
+        dialog = editor.ItemDialog(["工作", "生活"])
+        self.addCleanup(dialog.close)
+        dialog.show()
+        self.assertEqual(dialog.e_u.currentIndex(), 3)
+        for i in range(4):
+            QTest.mouseClick(dialog.e_u.group.button(i), Qt.LeftButton)
+            self.assertEqual(dialog.e_u.currentIndex(), i)
+        QTest.mouseClick(dialog.e_u.group.button(1), Qt.LeftButton)
+        QTest.mouseClick(dialog.e_rm_on, Qt.LeftButton)
+        self.assertTrue(dialog.e_rm.isEnabled())
+        dialog.e_note.setPlainText("第一行\n第二行")
+        item = dialog.apply({"items": []})
+        self.assertEqual(item["urgency"], 1)
+        self.assertEqual(item["note"], "第一行\n第二行")
+        reopened = editor.ItemDialog(["工作", "生活"], item)
+        self.addCleanup(reopened.close)
+        self.assertTrue(reopened.e_rm_on.isChecked())
+        self.assertEqual(reopened.e_u.currentIndex(), 1)
+        reopened.e_rm_on.click()
+        self.assertIsNone(reopened.apply({})["remindAt"])
+
+    def test_editor_filter_and_icon_actions(self):
+        store.write_doc({"items": [{"id": "one", "title": "核对"}]})
+        window = editor.EditorWindow()
+        self.addCleanup(window.close)
+        window.show()
+
+        def action(name):
+            self.app.processEvents()
+            row = window.list_lay.itemAt(0).widget()
+            button = row.findChild(QPushButton, name)
+            self.assertTrue(button.accessibleName())
+            self.assertFalse(button.icon().isNull())
+            QTest.mouseClick(button, Qt.LeftButton)
+
+        action("pin")
+        self.assertTrue(store.read_doc()["items"][0]["pinned"])
+        action("done")
+        self.assertTrue(store.read_doc()["items"][0]["done"])
+        QTest.mouseClick(window.f_state.group.button(1), Qt.LeftButton)
+        action("done")
+        self.assertFalse(store.read_doc()["items"][0]["done"])
+        QTest.mouseClick(window.f_state.group.button(2), Qt.LeftButton)
+        action("pin")
+        self.assertFalse(store.read_doc()["items"][0]["pinned"])
+
+    def test_delete_dialog_requires_explicit_confirmation(self):
+        from PyQt5.QtWidgets import QMessageBox
+        store.write_doc({"items": [{"id": "sample", "title": "1111"}]})
+        window = editor.EditorWindow()
+        self.addCleanup(window.close)
+
+        def choose(choice):
+            box = self.app.activeModalWidget()
+            if isinstance(choice, str):
+                button = next(b for b in box.buttons() if b.text() == choice)
+                QTest.mouseClick(button, Qt.LeftButton)
+            else:
+                QTest.keyClick(box, choice)
+
+        for choice in ("取消", Qt.Key_Escape, Qt.Key_Return, "删除"):
+            QTimer.singleShot(30, lambda c=choice: choose(c))
+            window._del("sample", "1111")
+            self.assertEqual(len(store.read_doc()["items"]), 0 if choice == "删除" else 1)
