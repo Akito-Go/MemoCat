@@ -3,7 +3,7 @@
 <head data-page-node-id="E9MtsEEQQTzVG9xUfLiGIN">
 <meta charset="UTF-8" data-page-node-id="oabiiSTqLSvp3Xj9VUnQpC">
 <meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="2wulA8FT0sQNbWmIcIW5NF">
-<title>突发备忘录 · Urgency Memo</title>
+<title>猫咪备忘录 · MemoCat</title>
 <style>
   :root {
     --bg: #faf9f5;
@@ -217,7 +217,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="THkU7a4ogrgBXdBCuaAsdG"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z" data-page-node-id="z6CnI0WjJtt9ZGChlibAyw"/></svg>
       </div>
       <div data-page-node-id="X73MlEEFPf4H4pMQWCULHe">
-        <h1 data-page-node-id="OQBTzR9zClxY4nHvj5vDgG">突发备忘录</h1>
+        <h1 data-page-node-id="OQBTzR9zClxY4nHvj5vDgG">猫咪备忘录</h1>
         <p data-page-node-id="EFvOblaEVZVXogQPm37O54">分类记录 · 紧急排序 · 到点提醒</p>
       </div>
     </div>
@@ -315,8 +315,9 @@ const U_INFO = [
 ];
 const LS_ITEMS = "memo.items.v1";
 const LS_CATS  = "memo.cats.v1";
-const USE_API  = location.protocol.startsWith("http"); /* 由悬浮球内置服务打开时，与悬浮球共享同一份数据 */
-let apiOnline  = USE_API;
+const USE_API  = location.protocol.startsWith("http"); /* 由桌面小猫内置服务打开时，与桌面小猫共享同一份数据 */
+let revision = null;
+let saving = false;
 
 let items = [];
 let cats = [];
@@ -325,48 +326,71 @@ let editingId = null;
 let qaUrgencyVal = 2;
 let mUrgencyVal = 2;
 
-async function load() {
-  if (USE_API) {
-    try {
-      const r = await fetch("/api/memos", { cache: "no-store" });
-      if (!r.ok) throw new Error("api");
-      const d = await r.json();
-      items = Array.isArray(d.items) ? d.items : [];
-      cats = Array.isArray(d.cats) && d.cats.length ? d.cats : [...DEFAULT_CATS];
-      return;
-    } catch (e) { apiOnline = false; }
-  }
-  try { items = JSON.parse(localStorage.getItem(LS_ITEMS)) || []; } catch { items = []; }
-  try {
-    const c = JSON.parse(localStorage.getItem(LS_CATS));
-    cats = Array.isArray(c) && c.length ? c : [...DEFAULT_CATS];
-  } catch { cats = [...DEFAULT_CATS]; }
+function reminderMs(value) {
+  if (value == null || value === "") return null;
+  const ms = typeof value === "number" || /^\d+$/.test(value) ? Number(value) : Date.parse(value);
+  if (!Number.isFinite(ms)) throw new Error("提醒时间无效");
+  return ms;
 }
-function save() {
-  if (USE_API && apiOnline) {
-    fetch("/api/memos", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items, cats }),
-    }).catch(() => {});
+
+async function load() {
+  let doc;
+  if (USE_API) {
+    const r = await fetch("/api/memos", { cache: "no-store" });
+    if (!r.ok) throw new Error("无法读取 memos.json");
+    revision = r.headers.get("ETag");
+    doc = await r.json();
+  } else {
+    doc = { items: JSON.parse(localStorage.getItem(LS_ITEMS) ?? "[]"),
+            cats: JSON.parse(localStorage.getItem(LS_CATS) ?? "[]") };
   }
+  if (!Array.isArray(doc.items) || !Array.isArray(doc.cats)) throw new Error("数据格式异常");
+  items = doc.items.map(it => ({ ...it, remindAt: reminderMs(it.remindAt) }));
+  cats = doc.cats.length ? doc.cats : [...DEFAULT_CATS];
+}
+
+async function save(next) {
+  if (saving) return false;
+  saving = true;
   try {
-    localStorage.setItem(LS_ITEMS, JSON.stringify(items));
-    localStorage.setItem(LS_CATS, JSON.stringify(cats));
-  } catch {}
+    if (USE_API) {
+      const headers = { "Content-Type": "application/json" };
+      if (revision) headers["If-Match"] = revision;
+      const r = await fetch("/api/memos", {
+        method: "POST", headers, body: JSON.stringify({ items: next, cats })
+      });
+      if (r.status === 412) throw new Error("备忘已在其他窗口更新，请刷新后重试。");
+      if (!r.ok) throw new Error("请检查 memos.json 和写入权限。");
+      revision = r.headers.get("ETag");
+    }
+    try {
+      localStorage.setItem(LS_ITEMS, JSON.stringify(next));
+      localStorage.setItem(LS_CATS, JSON.stringify(cats));
+    } catch (err) {
+      if (!USE_API) throw err;
+    }
+    items = next;
+    renderAll();
+    return true;
+  } catch (err) {
+    toast("未能保存", err.message);
+    return false;
+  } finally {
+    saving = false;
+  }
 }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 /* ================= 工具 ================= */
 function fmtTime(iso) {
-  if (!iso) return "";
+  if (iso == null) return "";
   const d = new Date(iso);
   const p = n => String(n).padStart(2, "0");
   return `${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 function esc(s) { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; }
 function dueState(iso) {
-  if (!iso) return null;
+  if (iso == null) return null;
   const diff = new Date(iso) - Date.now();
   if (diff < 0) return { cls: "due-over", label: "已到期" };
   if (diff < 30 * 60000) return { cls: "due-soon", label: diff < 60000 ? "不到 1 分钟" : Math.round(diff / 60000) + " 分钟后到期" };
@@ -430,8 +454,8 @@ function visibleItems() {
   const sort = document.getElementById("sortSel").value;
   arr.sort((a, b) => {
     if (a.done !== b.done) return a.done ? 1 : -1;
-    if (sort === "urgency") return a.urgency - b.urgency || (a.remindAt || "9").localeCompare(b.remindAt || "9") || b.created - a.created;
-    if (sort === "time") return (a.remindAt || "9").localeCompare(b.remindAt || "9") || a.urgency - b.urgency;
+    if (sort === "urgency") return a.urgency - b.urgency || (a.remindAt ?? Infinity) - (b.remindAt ?? Infinity) || b.created - a.created;
+    if (sort === "time") return (a.remindAt ?? Infinity) - (b.remindAt ?? Infinity) || a.urgency - b.urgency;
     return b.created - a.created;
   });
   return arr;
@@ -445,7 +469,7 @@ function renderList() {
     return;
   }
   list.innerHTML = arr.map(it => {
-    const u = U_INFO[it.urgency], ds = dueState(it.remindAt);
+    const u = U_INFO[it.urgency ?? 3], ds = dueState(it.remindAt);
     return `<article class="item ${it.done ? "done" : ""}" data-u="${it.urgency}" data-id="${it.id}">
       <button class="ck" data-act="done" title="标记完成"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></button>
       <div class="it-body">
@@ -456,7 +480,7 @@ function renderList() {
         </div>
         ${it.note ? `<p class="it-note">${esc(it.note)}</p>` : ""}
         <div class="it-meta">
-          ${it.remindAt ? `<span class="it-time"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>${fmtTime(it.remindAt)} 提醒</span>` : ""}
+          ${it.remindAt != null ? `<span class="it-time"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>${fmtTime(it.remindAt)} 提醒</span>` : ""}
           ${ds && !it.done ? `<span class="due ${ds.cls}">${ds.label}</span>` : ""}
           <span class="it-time">${fmtFull(it.created)} 记录</span>
         </div>
@@ -479,30 +503,28 @@ function renderList() {
   });
 }
 function fmtFull(ts) {
+  if (ts == null) return "未知时间";
   const d = new Date(ts), p = n => String(n).padStart(2, "0");
   return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 function renderAll() { renderCats(); renderStats(); renderList(); }
 
 /* ================= 操作 ================= */
-function addItem(o) {
-  items.push({ id: uid(), done: false, created: Date.now(), notified: false, ...o });
-  save(); renderAll();
-  if (o.remindAt) setTimeout(checkReminders, 50);
+async function addItem(o) {
+  const item = { id: uid(), done: false, created: Date.now(), notified: false, ...o };
+  if (!await save([...items, item])) return false;
+  if (o.remindAt != null) setTimeout(checkReminders, 50);
+  return true;
 }
 function toggleDone(id) {
-  const it = items.find(i => i.id === id);
-  if (!it) return;
-  it.done = !it.done;
-  if (it.done) it.notified = true;
-  save(); renderAll();
+  return save(items.map(it => it.id === id
+    ? { ...it, done: !it.done, notified: !it.done || it.notified } : it));
 }
 function delItem(id) {
   const it = items.find(i => i.id === id);
   if (!it) return;
   if (!confirm(`删除「${it.title}」？`)) return;
-  items = items.filter(i => i.id !== id);
-  save(); renderAll();
+  return save(items.filter(i => i.id !== id));
 }
 
 /* ================= 编辑弹窗 ================= */
@@ -512,7 +534,7 @@ function openEdit(id) {
   document.getElementById("mTitle").value = it.title;
   document.getElementById("mNote").value = it.note || "";
   document.getElementById("mCat").innerHTML = catOptions(it.cat);
-  document.getElementById("mTime").value = it.remindAt ? toLocalInput(it.remindAt) : "";
+  document.getElementById("mTime").value = it.remindAt != null ? toLocalInput(it.remindAt) : "";
   setUrgencyPick("mUrgency", it.urgency); mUrgencyVal = it.urgency;
   document.getElementById("mask").classList.add("show");
 }
@@ -533,36 +555,54 @@ function setUrgencyPick(id, val) {
 });
 document.getElementById("mCancel").onclick = () => document.getElementById("mask").classList.remove("show");
 document.getElementById("mask").addEventListener("click", e => { if (e.target.id === "mask") e.target.classList.remove("show"); });
-document.getElementById("mSave").onclick = () => {
+document.getElementById("mSave").onclick = async () => {
   const title = document.getElementById("mTitle").value.trim();
   if (!title) { toast("标题不能为空", "请填写事件标题"); return; }
-  const it = items.find(i => i.id === editingId); if (!it) return;
+  const current = items.find(i => i.id === editingId);
+  if (!current) return;
+  const it = { ...current };
   const oldRemind = it.remindAt;
   it.title = title;
   it.note = document.getElementById("mNote").value.trim();
   it.cat = document.getElementById("mCat").value;
   it.urgency = mUrgencyVal;
   const t = document.getElementById("mTime").value;
-  it.remindAt = t ? new Date(t).toISOString() : null;
+  if (t !== (oldRemind == null ? "" : toLocalInput(oldRemind))) {
+    it.remindAt = t ? new Date(t).getTime() : null;
+  }
   if (it.remindAt !== oldRemind) it.notified = false;
-  save(); renderAll();
+  if (!await save(items.map(i => i.id === it.id ? it : i))) return;
+  if (it.remindAt !== oldRemind) shown.delete(it.id);
   document.getElementById("mask").classList.remove("show");
   toast("已保存", it.title);
 };
 
 /* ================= 提醒引擎 ================= */
-function checkReminders() {
+async function checkReminders() {
+  if (saving) return;
   const now = Date.now();
-  let changed = false;
-  items.forEach(it => {
-    if (it.done || !it.remindAt || it.notified) return;
+  const due = new Set();
+  let candidates = items;
+  // 联机时核对最新记录，避免误报桌面已完成或删除的备忘。仅桌面写入提醒状态。
+  if (USE_API) {
+    if (!items.some(it => !it.done && !it.notified && it.remindAt != null &&
+        it.remindAt <= now && !shown.has(it.id))) return;
+    try {
+      const r = await fetch("/api/memos", { cache: "no-store" });
+      if (!r.ok) return;
+      candidates = (await r.json()).items;
+    } catch { return; }
+  }
+  candidates.forEach(it => {
+    if (it.done || it.remindAt == null || it.notified || shown.has(it.id)) return;
     const t = new Date(it.remindAt).getTime();
     if (now >= t) {
-      it.notified = true; changed = true;
-      const label = U_INFO[it.urgency].name;
+      due.add(it.id);
+      shown.add(it.id);
+      const label = U_INFO[it.urgency ?? 3].name;
       toast(`【${label}】${it.title}`, it.note || "设定的提醒时间已到");
-      beep();
-      if (Notification.permission === "granted") {
+      if (!USE_API) beep();  // 联机时由桌面合并响铃
+      if ("Notification" in window && Notification.permission === "granted") {
         try {
           const n = new Notification(`【${label}】${it.title}`, { body: it.note || "设定的提醒时间已到", tag: it.id });
           n.onclick = () => { window.focus(); n.close(); };
@@ -572,9 +612,9 @@ function checkReminders() {
       if (el) el.classList.add("flash");
     }
   });
-  if (changed) { save(); renderList(); }
+  if (due.size && !USE_API) await save(items.map(it => due.has(it.id) ? { ...it, notified: true } : it));
 }
-setInterval(checkReminders, 20000);
+const shown = new Set();
 
 /* 通知权限 */
 function refreshNotifyBtn() {
@@ -598,17 +638,17 @@ document.getElementById("notifyBtn").onclick = async () => {
 };
 
 /* ================= 快速添加 ================= */
-function quickSave() {
+async function quickSave() {
   const title = document.getElementById("qaTitle").value.trim();
   if (!title) { toast("先写点什么", "一句话描述这个突发事项"); return; }
   const t = document.getElementById("qaTime").value;
-  addItem({
+  if (!await addItem({
     title,
     note: "",
     cat: document.getElementById("qaCat").value,
     urgency: qaUrgencyVal,
-    remindAt: t ? new Date(t).toISOString() : null,
-  });
+    remindAt: t ? new Date(t).getTime() : null,
+  })) return;
   document.getElementById("qaTitle").value = "";
   document.getElementById("qaTime").value = "";
   toast("已记录", title);
@@ -620,10 +660,17 @@ document.getElementById("sortSel").addEventListener("change", renderList);
 document.getElementById("openAdd").onclick = () => { document.getElementById("qaTitle").focus(); };
 
 /* ================= 启动 ================= */
+document.body.inert = true;
 load().then(() => {
   renderAll();
   refreshNotifyBtn();
+  document.body.inert = false;
   checkReminders();
+  setInterval(checkReminders, 20000);
+}).catch(() => {
+  document.body.inert = false;
+  document.querySelectorAll("button, input, select, textarea").forEach(el => el.disabled = true);
+  document.getElementById("stats").textContent = "备忘读取失败，已暂停写入。请检查数据文件或备份后刷新。";
 });
 </script>
 </body>

@@ -97,3 +97,85 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         store.write_doc({"items": []})
         self.panel._toggle_pin("removed")
         self.assertFalse((self.root / "memos.json.bak1").exists())
+
+    def test_reminders_without_editor_and_after_close(self):
+        from PyQt5.QtWidgets import QSystemTrayIcon
+        from memocat.app import ReminderService
+
+        tray = QSystemTrayIcon()
+        service = ReminderService(tray, self.cat)
+        with patch.object(editor.EditorWindow, "_inst", None), \
+                patch.object(tray, "showMessage") as send, patch.object(QApplication, "beep"):
+            store.write_doc({"items": [{"id": title, "title": title, "remindAt": 123}
+                                       for title in ("甲", "乙")]})
+            service.check()
+            service.check()
+            self.assertIsNone(editor.EditorWindow._inst)
+            send.assert_called_once()
+            self.assertIn("甲、乙", send.call_args.args)
+            self.assertIn("2 条", self.cat._msg)
+            window = editor.EditorWindow.instance()
+            window.show()
+            store.write_doc({"items": [{"id": "c", "title": "丙", "remindAt": 123}]})
+            service.check()
+            self.assertIn("丙", window.tip_lbl.toolTip())
+            window.close()
+            store.write_doc({"items": [{"id": "d", "title": "丁", "remindAt": 123}]})
+            service.check()
+            self.assertEqual(send.call_count, 3)
+            self.assertFalse(window.isVisible())
+
+    def test_idle_blink_and_badge(self):
+        self.assertFalse(self.cat._anim.isActive())
+        self.cat._blink_timer.stop()
+        self.cat._start_blink()
+        self.assertTrue(self.cat._anim.isActive())
+        QTest.qWait(430)
+        self.assertFalse(self.cat._anim.isActive())
+        self.assertTrue(self.cat._blink_timer.isActive())
+        store.write_doc({"items": [{"urgency": 3}, {"urgency": 0}, {"done": True}]})
+        self.cat._refresh_badge()
+        self.assertEqual(self.cat._urgent, 2)
+        self.cat.show_message("消息")
+        self.cat._message_timer.start(10)
+        QTest.qWait(60)
+        self.assertFalse(self.cat._msg)
+
+    def test_conflicting_ports_skip_http_only(self):
+        from memocat import app
+        with patch.object(app, "_Server", side_effect=OSError) as bind, \
+                patch.object(app, "open_editor") as op:
+            self.assertIsNone(app.start_server())
+            self.assertEqual(bind.call_count, len(app.PORT_CANDS))
+            op.assert_not_called()
+
+    def test_corrupt_file_is_visible_and_recovers(self):
+        data = self.root / "memos.json"
+        data.write_text("{bad")
+        self.panel.refresh()
+        self.assertEqual(self.panel.count_lbl.text(), "读取失败")
+        window = editor.EditorWindow.instance()
+        window.refresh()
+        self.assertIn("暂停写入", window.tip_lbl.text())
+        data.write_text('{"items":[]}')
+        window.refresh()
+        self.assertIn("0 条待办", window.stat_lbl.text())
+
+    def test_edit_keeps_reminders_delivered_while_dialog_is_open(self):
+        store.write_doc({"items": [{"id": "x", "title": "修改前",
+                                    "remindAt": 1700000000000, "notified": False}]})
+        window = editor.EditorWindow.instance()
+        self.addCleanup(window.close)
+
+        def edit():
+            dialog = self.app.activeModalWidget()
+            store.due_reminders(1700000000000)
+            dialog.e_title.setText("修改后")
+            dialog.accept()
+
+        QTimer.singleShot(0, edit)
+        window._edit("x")
+        saved = store.read_doc()["items"][0]
+        self.assertEqual(saved["title"], "修改后")
+        self.assertTrue(saved["notified"])
+        self.assertEqual(store.due_reminders(1700000000000), [])

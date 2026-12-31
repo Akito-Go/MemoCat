@@ -2,20 +2,31 @@
 """原生备忘录编辑器（新建 / 编辑对话框 + 主窗口）。"""
 import time
 import traceback
+from functools import wraps
 
-from PyQt5.QtCore import Qt, QTimer, QRectF
+from PyQt5.QtCore import Qt, QRectF
 from PyQt5.QtGui import QColor, QPainter, QIcon, QPixmap
 from PyQt5.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea, QFrame,
     QPushButton, QDialog, QComboBox, QLineEdit, QTextEdit,
     QDateTimeEdit, QCheckBox, QMessageBox, QInputDialog, QGridLayout,
-    QApplication,
 )
 
 from .art import FRAME_SIT
 from .config import U_NAMES, U_COLORS
 from .draw import draw_pixels
-from .store import find_item, log, pin_key, read_doc, toggle_pin, write_doc
+from .store import DataError, lock, find_item, log, pin_key, read_doc, toggle_pin, write_doc
+
+
+def guard_data(action):
+    """仅在用户操作失败时弹窗，后台轮询错误由各视图就地提示。"""
+    @wraps(action)
+    def guarded(self, *args, **kwargs):
+        try:
+            return action(self, *args, **kwargs)
+        except DataError as exc:
+            QMessageBox.warning(self, "猫咪备忘录", str(exc))
+    return guarded
 
 
 def open_editor():
@@ -100,18 +111,18 @@ class ItemDialog(QDialog):
         hrm.setSpacing(6)
         self.e_rm_on = QCheckBox("提醒我")
         ra = it.get("remindAt")
-        self.e_rm_on.setChecked(bool(ra))
+        self.e_rm_on.setChecked(ra is not None)
         hrm.addWidget(self.e_rm_on)
         self.e_rm = QDateTimeEdit()
         self.e_rm.setCalendarPopup(True)
         self.e_rm.setDisplayFormat("yyyy/MM/dd HH:mm")
-        if ra:
+        if ra is not None:
             from PyQt5.QtCore import QDateTime
             self.e_rm.setDateTime(QDateTime.fromMSecsSinceEpoch(int(ra)))
         else:
             from PyQt5.QtCore import QDateTime, QDate, QTime
             self.e_rm.setDateTime(QDateTime(QDate.currentDate().addDays(1), QTime(9, 0)))
-        self.e_rm.setEnabled(bool(ra))
+        self.e_rm.setEnabled(ra is not None)
         self.e_rm_on.toggled.connect(self.e_rm.setEnabled)
         hrm.addWidget(self.e_rm, 1)
         g.addLayout(hrm, 3, 1)
@@ -154,10 +165,12 @@ class ItemDialog(QDialog):
         it["title"] = title or "（无标题）"
         it["cat"] = self.e_cat.currentText()
         it["urgency"] = int(self.e_u.currentData())
+        previous = it.get("remindAt")
         it["remindAt"] = (int(self.e_rm.dateTime().toMSecsSinceEpoch())
                           if self.e_rm_on.isChecked() else None)
         it["note"] = self.e_note.toPlainText().strip()
-        it["notified"] = False if (it["remindAt"] and not it.get("done")) else it.get("notified", True)
+        if previous != it["remindAt"]:
+            it["notified"] = it["remindAt"] is None or bool(it.get("done"))
         # 新建分类落盘
         for c in getattr(self, "_new_cats", []):
             if c not in doc["cats"]:
@@ -184,7 +197,7 @@ class EditorWindow(QWidget):
         pal.setColor(QPalette.Window, QColor("#D9C49A"))
         pal.setColor(QPalette.Base, QColor("#F3E8D2"))
         self.setPalette(pal)
-        self.setWindowTitle("突发备忘录")
+        self.setWindowTitle("猫咪备忘录")
         self.setWindowIcon(make_icon())
         self.resize(760, 620)
         self.setStyleSheet(
@@ -202,7 +215,7 @@ class EditorWindow(QWidget):
         root.setSpacing(9)
 
         head = QHBoxLayout()
-        t = QLabel("📝 突发备忘录")
+        t = QLabel("📝 猫咪备忘录")
         t.setStyleSheet("font-size:17px;font-weight:bold;color:#4E342E;")
         head.addWidget(t)
         head.addStretch(1)
@@ -247,41 +260,56 @@ class EditorWindow(QWidget):
         self.tip_lbl.setStyleSheet("font-size:11px;color:#A6A59E;")
         root.addWidget(self.tip_lbl)
 
-        self._rm_timer = QTimer(self)
-        self._rm_timer.timeout.connect(self._check_reminders)
-        self._rm_timer.start(30000)
+        self.tip_lbl.setTextFormat(Qt.PlainText)
+        self._read_failed = False
         self.refresh()
 
     # ---- 数据操作
+    @guard_data
     def _add(self):
-        doc = read_doc()
-        dlg = ItemDialog(doc["cats"], None)
+        dlg = ItemDialog(read_doc()["cats"], None)
         if dlg.exec_() == QDialog.Accepted:
-            dlg.apply(doc)
-            write_doc(doc)
+            with lock:
+                doc = read_doc()
+                dlg.apply(doc)
+                write_doc(doc)
             self.refresh()
 
+    @guard_data
     def _edit(self, iid):
         doc = read_doc()
-        it = find_item(doc, iid)
-        if it is None:
+        item = find_item(doc, iid)
+        if item is None:
             return
-        dlg = ItemDialog(doc["cats"], it)
+        dlg = ItemDialog(doc["cats"], item)
         if dlg.exec_() == QDialog.Accepted:
-            dlg.apply(doc)
-            write_doc(doc)
+            # 对话框打开时提醒和网页仍可写盘，按最新记录应用表单。
+            with lock:
+                doc = read_doc()
+                dlg.edit_item = find_item(doc, iid)
+                if dlg.edit_item is None:
+                    raise DataError("该备忘已被删除，未保存修改。")
+                if any(item.get(key) != dlg.edit_item.get(key) for key in
+                       ("title", "note", "cat", "urgency", "remindAt")):
+                    raise DataError("该备忘已在其他窗口更新，请重新打开后编辑。")
+                dlg.apply(doc)
+                write_doc(doc)
             self.refresh()
 
+    @guard_data
     def _toggle_done(self, iid):
-        doc = read_doc()
-        it = find_item(doc, iid)
-        if it:
+        with lock:
+            doc = read_doc()
+            it = find_item(doc, iid)
+            if it is None:
+                return
             it["done"] = not it.get("done")
             if it["done"]:
                 it["notified"] = True
             write_doc(doc)
-            self.refresh()
+        self.refresh()
 
+    @guard_data
     def _toggle_pin(self, iid):
         if toggle_pin(iid):
             self.refresh()
@@ -304,6 +332,7 @@ class EditorWindow(QWidget):
         p.end()
         return QIcon(pm)
 
+    @guard_data
     def _del(self, iid, title):
         """删除确认弹框：粉爪=删除、灰爪=取消（自绘小猫爪图标）"""
         box = QMessageBox(self)
@@ -319,37 +348,34 @@ class EditorWindow(QWidget):
         box.setDefaultButton(b_cancel)
         box.exec_()
         if box.clickedButton() is b_del:
-            doc = read_doc()
-            doc["items"] = [x for x in doc["items"] if x.get("id") != iid]
-            write_doc(doc)
+            with lock:
+                doc = read_doc()
+                doc["items"] = [x for x in doc["items"] if x.get("id") != iid]
+                write_doc(doc)
             self.refresh()
 
-    def _check_reminders(self):
-        """到期未完成的备忘：响铃 + 状态提示，notified 置位防重复。"""
-        now = time.time() * 1000
-        doc = read_doc()
-        hit = None
-        dirty = False
-        for it in doc["items"]:
-            ra = it.get("remindAt")
-            if (ra and not it.get("done") and not it.get("notified")
-                    and ra <= now):
-                hit = it
-                it["notified"] = True
-                dirty = True
-        if dirty:
-            write_doc(doc)
-        if hit:
-            QApplication.beep()
-            self.tip_lbl.setText("⏰ 提醒：%s（%s）"
-                                 % (str(hit.get("title", ""))[:40],
-                                    str(hit.get("cat", ""))))
-            self.tip_lbl.setStyleSheet("font-size:11.5px;color:#DC2626;font-weight:bold;")
-            self.refresh()
+    @classmethod
+    def show_reminders(cls, summary, details):
+        window = cls._inst
+        if window is not None and window.isVisible():
+            text = f"⏰ {summary} · {details}"
+            window.tip_lbl.setText(window.tip_lbl.fontMetrics().elidedText(
+                text, Qt.ElideRight, window.tip_lbl.width()))
+            window.tip_lbl.setToolTip(details)
+            window.tip_lbl.setStyleSheet("color:#DC2626;font-weight:bold;")
+            window.refresh()
 
-    # ---- 渲染
     def refresh(self):
-        doc = read_doc()
+        try:
+            doc = read_doc()
+        except DataError as exc:
+            self._read_failed = True
+            self.stat_lbl.setText("读取失败")
+            self.tip_lbl.setText(str(exc))
+            return
+        if self._read_failed:
+            self._read_failed = False
+            self.tip_lbl.setText("已恢复读取")
         items = doc["items"]
         # 分类下拉（保留选中项）
         cur = self.f_cat.currentText()
@@ -417,7 +443,7 @@ class EditorWindow(QWidget):
             if pinned:
                 meta_bits.append("📌 置顶")
             ra = it.get("remindAt")
-            if ra:
+            if ra is not None:
                 try:
                     d = time.localtime(ra / 1000.0)
                     meta_bits.append("⏰ %d/%d %02d:%02d%s"

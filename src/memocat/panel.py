@@ -10,8 +10,8 @@ from PyQt5.QtWidgets import (
 )
 
 from .config import PANEL_W, PANEL_H, NOTE_PAD, U_NAMES, U_COLORS
-from .editor import open_editor
-from .store import find_item, pin_key, read_doc, toggle_pin
+from .editor import guard_data, open_editor
+from .store import DataError, find_item, pin_key, read_doc, toggle_pin
 
 
 class PanelWidget(QWidget):
@@ -67,7 +67,7 @@ class PanelWidget(QWidget):
 
         head = QHBoxLayout()
         head.setSpacing(8)
-        title = QLabel("突发备忘录")
+        title = QLabel("猫咪备忘录")
         title.setStyleSheet("font-size:14px;font-weight:700;color:#5D4037;background:transparent;")
         self.count_lbl = QLabel("0 条待办")
         self.count_lbl.setObjectName("cnt")
@@ -79,6 +79,7 @@ class PanelWidget(QWidget):
         b_open.setCursor(Qt.PointingHandCursor)
         b_open.clicked.connect(self._open_editor)
         b_quit = QPushButton("退出")
+        b_quit.setToolTip("退出 MemoCat")
         b_quit.setObjectName("ghost")
         b_quit.setCursor(Qt.PointingHandCursor)
         b_quit.clicked.connect(QApplication.instance().quit)
@@ -165,6 +166,7 @@ class PanelWidget(QWidget):
     def leaveEvent(self, event):
         self.schedule_hide()
 
+    @guard_data
     def _row_menu(self, iid):
         """右键单条备忘录：置顶 / 取消置顶。
         菜单打开期间面板禁止自动隐藏（菜单弹出会触发 leaveEvent，
@@ -187,12 +189,19 @@ class PanelWidget(QWidget):
             else:
                 self.schedule_hide()
 
+    @guard_data
     def _toggle_pin(self, iid):
         if toggle_pin(iid):
             self.refresh()
 
     def refresh(self):
-        items = read_doc()["items"]
+        try:
+            items = read_doc()["items"]
+        except DataError as exc:
+            self.count_lbl.setText("读取失败")
+            self.count_lbl.setToolTip(str(exc))
+            return
+        self.count_lbl.setToolTip("")
         undone = [i for i in items if not i.get("done")]
         self.count_lbl.setText("%d 条待办" % len(undone))
         # 置顶条目排最前（pinned 优先，其余按紧急度/提醒时间）
@@ -254,7 +263,7 @@ class PanelWidget(QWidget):
             if pinned:
                 meta_bits.append("📌 置顶")
             ra = it.get("remindAt")
-            if ra:
+            if ra is not None:
                 try:
                     d = time.localtime(ra / 1000.0)
                     ts = "%d/%d %02d:%02d" % (d[1], d[2], d[3], d[4])

@@ -47,3 +47,58 @@ class StoreTests(unittest.TestCase):
                  {"id": "c", "pinned": True, "urgency": 3},
                  {"id": "d", "urgency": 1, "remindAt": 1700000000000}]
         self.assertEqual([i["id"] for i in sorted(items, key=store.pin_key)], list("cdab"))
+
+    def test_damaged_archive_blocks_read_and_stale_save(self):
+        store.write_doc({"items": [{"id": "a"}]})
+        stale = store.read_doc()
+        for data in (b"{oops", b"{}", b'{"items":[null]}', b'{"items":"bad"}',
+                     b'{"items":[{"remindAt":"invalid"}]}', b"\xff"):
+            with self.subTest(data=data):
+                self.data.write_bytes(data)
+                before = {p: p.read_bytes() for p in self.root.iterdir()}
+                with self.assertRaises(store.DataError):
+                    store.read_doc()
+                with self.assertRaises(store.DataError):
+                    store.write_doc(stale)
+                self.assertEqual({p: p.read_bytes() for p in self.root.iterdir()}, before)
+
+    def test_read_permission_failure_preserves_original(self):
+        store.write_doc({"items": [{"id": "a"}]})
+        before = self.data.read_bytes()
+        with patch("builtins.open", side_effect=PermissionError):
+            with self.assertRaises(store.DataError):
+                store.write_doc({"items": []})
+        self.assertEqual(self.data.read_bytes(), before)
+
+    def test_missing_file_with_backup_is_not_first_launch(self):
+        self.assertEqual(store.read_doc()["items"], [])
+        (self.root / "memos.json.bak3").write_text('{"items":[]}')
+        with self.assertRaises(store.DataError):
+            store.write_doc({"items": []})
+        self.assertFalse(self.data.exists())
+
+    def test_mixed_reminders_and_single_batch(self):
+        when = 1704067200000
+        items = [{"id": "a", "remindAt": "2024-01-01T00:00:00.000Z"},
+                 {"id": "b", "remindAt": "2024-01-01T08:00:00+08:00"},
+                 {"id": "c", "remindAt": str(when - 1)},
+                 {"id": "d", "remindAt": when + 1},
+                 {"id": "e", "remindAt": when, "done": True},
+                 {"id": "f", "remindAt": when, "notified": True},
+                 {"id": "g", "remindAt": None}]
+        original = json.dumps({"items": items}).encode()
+        self.data.write_bytes(original)
+        self.assertEqual(store.read_doc()["items"][0]["remindAt"], when)
+        self.assertEqual(self.data.read_bytes(), original)
+        self.assertEqual([i["id"] for i in store.due_reminders(when)], ["a", "b", "c"])
+        self.assertEqual(store.due_reminders(when), [])
+        self.assertEqual((self.root / "memos.json.bak1").read_bytes(), original)
+        self.assertFalse((self.root / "memos.json.bak2").exists())
+        self.assertEqual([i["id"] for i in store.due_reminders(when + 1)], ["d"])
+
+    def test_failed_reminder_write_retries(self):
+        store.write_doc({"items": [{"id": "a", "remindAt": 123}]})
+        with patch("memocat.store.os.replace", side_effect=OSError):
+            with self.assertRaises(store.DataError):
+                store.due_reminders(123)
+        self.assertEqual(len(store.due_reminders(123)), 1)

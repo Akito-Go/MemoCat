@@ -1,23 +1,32 @@
 # -*- coding: utf-8 -*-
 """本地 HTTP：网页编辑器读写 memos.json。"""
+import hashlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 from .config import INDEX_HTML
-from .store import log, read_doc, write_doc
+from .store import DataError, lock, log, read_doc, write_doc
+
+
+def revision(doc):
+    data = json.dumps(doc, sort_keys=True).encode()
+    return '"' + hashlib.sha256(data).hexdigest() + '"'
+
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, code, body=b"", ctype="text/html; charset=utf-8"):
+    def _send(self, code, body=b"", ctype="text/html; charset=utf-8", etag=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
+        if etag:
+            self.send_header("ETag", etag)
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -37,8 +46,12 @@ class Handler(BaseHTTPRequestHandler):
             log("JS: %s" % q.get("m", [""])[0][:200])
             return self._send(200, b'{"ok":true}', "application/json")
         if path == "/api/memos":
-            body = json.dumps(read_doc(), ensure_ascii=False).encode("utf-8")
-            return self._send(200, body, "application/json; charset=utf-8")
+            try:
+                doc = read_doc()
+            except DataError:
+                return self._send(503, b'{"ok":false}', "application/json")
+            body = json.dumps(doc, ensure_ascii=False).encode("utf-8")
+            return self._send(200, body, "application/json; charset=utf-8", revision(doc))
         self._send(404, b"not found")
 
     def do_POST(self):
@@ -46,11 +59,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 d = json.loads(self.rfile.read(n).decode("utf-8"))
-                if not isinstance(d, dict):
-                    raise ValueError("bad doc")
-                write_doc(d)
-                return self._send(200, b'{"ok":true}', "application/json")
-            except Exception:
+                expected = self.headers.get("If-Match")
+                with lock:
+                    if expected and expected != revision(read_doc()):
+                        return self._send(412, b'{"ok":false}', "application/json")
+                    write_doc(d)
+                return self._send(200, b'{"ok":true}', "application/json", revision(d))
+            except DataError:
+                return self._send(503, b'{"ok":false}', "application/json")
+            except (ValueError, TypeError, OverflowError, RecursionError):
                 return self._send(400, b'{"ok":false}', "application/json")
         self._send(404, b"not found")
 

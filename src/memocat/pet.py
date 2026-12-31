@@ -15,7 +15,7 @@ from .art.cute_head import _CUTE_HEAD
 from .config import CAT_W, CAT_H
 from .draw import draw_pixels
 from .editor import open_editor
-from .store import read_doc
+from .store import DataError, read_doc
 
 
 def _asset_path(name):
@@ -53,9 +53,8 @@ class BallWidget(QWidget):
         # ---- 宠物状态
         self.state = "sit"          # sit / sleep
         self._t = 0.0               # 动画相位（尾巴/呼吸/步伐）
-        self._blink = 0             # 1 = 眨眼帧
         self._last_active = time.time()
-        self._urgent = 0            # 待办紧急数（角标）
+        self._urgent = 0            # 未完成数（角标）
         self._msg = ""              # 头顶气泡文字
         self._msg_until = 0.0
         self._act_start = 0.0       # 当前小动作（转圈等）起始时刻
@@ -70,18 +69,29 @@ class BallWidget(QWidget):
         self._head_eyes = [(0.09, 0.295, 0.455, 0.843), (0.54, 0.295, 0.908, 0.843)]
         self._head_lid = self._sample_lid_color()
         self._blink_t0 = None
-        self._next_blink = time.time() + random.uniform(2.0, 5.0)
+        self._blink_timer = QTimer(self)
+        self._blink_timer.setSingleShot(True)
+        self._blink_timer.timeout.connect(self._start_blink)
+        self._message_timer = QTimer(self)
+        self._message_timer.setSingleShot(True)
+        self._message_timer.timeout.connect(self._clear_message)
+        self._badge_timer = QTimer(self)
+        self._badge_timer.timeout.connect(self._refresh_badge)
+        self._badge_timer.start(1000)
+        self._refresh_badge()
 
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
-        self._anim.start(33)
+        if self._head_mode:
+            self._blink_timer.start(random.randint(2000, 5000))
+        else:
+            self._anim.start(33)
         # 动作调度用同一个可重置的单次定时器（而不是 QTimer.singleShot），
         # 这样手动触发动作（如右键喂食）时能取消掉上一次待执行的调度，
         # 避免吃饭动画演到一半被旧的调度打断。
         self._act_timer = QTimer(self)
         self._act_timer.setSingleShot(True)
         self._act_timer.timeout.connect(self._schedule_act)
-        self._schedule_blink()
         self._schedule_act()
 
     # ---------------- 大头模式眨眼
@@ -96,51 +106,47 @@ class BallWidget(QWidget):
             return QColor(c)
         return QColor(250, 244, 220)
 
+    def _start_blink(self):
+        self._blink_t0 = time.monotonic()
+        self._anim.start(33)
+
     def _blink_frac(self):
-        """当前眨眼进度 0~1（0=睁眼），返回 None 表示不在眨眼"""
-        now = time.time()
         if self._blink_t0 is None:
-            if now >= self._next_blink:
-                self._blink_t0 = now
-            else:
-                return None
-        bt = now - self._blink_t0
-        DUR = 0.30
-        if bt >= DUR:
-            self._blink_t0 = None
-            self._next_blink = now + random.uniform(2.0, 5.5)
             return None
-        half = DUR / 2
-        return bt / half if bt < half else (DUR - bt) / half
+        # 300 ms 内先闭眼再睁开，绘制本身不负责调度。
+        return max(0.0, 1.0 - abs((time.monotonic() - self._blink_t0) / 0.15 - 1.0))
 
-    # ---------------- 行为调度
-    def _schedule_blink(self):
-        QTimer.singleShot(random.randint(2200, 6000), self._do_blink)
+    def _refresh_badge(self):
+        try:
+            count = sum(1 for i in read_doc()["items"] if not i.get("done"))
+        except DataError:
+            return  # 读取失败时保留上一次的有效数量
+        if count != self._urgent:
+            self._urgent = count
+            self.update()
 
-    def _do_blink(self):
-        self._blink = 1
+    def show_message(self, text):
+        self._msg = text
+        self._msg_until = time.time() + 2.0
+        self._message_timer.start(2000)
         self.update()
-        QTimer.singleShot(140, self._end_blink)
 
-    def _end_blink(self):
-        self._blink = 0
+    def _clear_message(self):
+        self._msg = ""
         self.update()
-        self._schedule_blink()
 
     def _start_eat(self):
         """进入吃饭状态：MP4 帧序列播放（抱鱼啃食全程），返回该动作应持续的时间"""
         self.state = "eat"
         self._act_start = time.time()
-        self._msg = "开饭啦！"
-        self._msg_until = time.time() + 2.0
+        self.show_message("开饭啦！")
         return 5040                              # 与参考视频时长一致
 
     def _start_yarn(self):
         """进入玩毛线球状态：球在猫面前来回滚、边滚边蹦，返回该动作应持续的时间"""
         self.state = "yarn"
         self._act_start = time.time()
-        self._msg = "毛线球！"
-        self._msg_until = time.time() + 2.0
+        self.show_message("毛线球！")
         return 5040                              # 与参考视频时长一致
 
     def _play_yarn(self):
@@ -257,12 +263,12 @@ class BallWidget(QWidget):
                 self._stroll_dir *= -1            # 掉头：换向另一套帧集
                 nx = self.x() + self._stroll_dir * 2
             self.move(nx, self.y())
-        # 保持原有角标刷新节奏，统计所有未完成项。
-        if int(self._t * 30) % 30 == 0:
-            try:
-                self._urgent = sum(1 for i in read_doc()["items"] if not i.get("done"))
-            except (TypeError, AttributeError):
-                self._urgent = 0
+        if self._head_mode:
+            if self._blink_t0 is not None and time.monotonic() - self._blink_t0 >= 0.30:
+                self._blink_t0 = None
+                self._blink_timer.start(random.randint(2000, 5500))
+            if self._blink_t0 is None and not self.dragging:
+                self._anim.stop()
         self.update()
 
     # ---------------- 像素小猫渲染
@@ -450,7 +456,7 @@ class BallWidget(QWidget):
         elif self._msg:
             self._msg = ""
 
-        # ---- 紧急待办角标（大头模式时贴在猫头右上角）
+        # ---- 待办角标（大头模式时贴在猫头右上角）
         if self._urgent > 0:
             if self._head_mode and not self._head_pix.isNull():
                 bx, by = ox + fw - 3, oy + 3
@@ -495,6 +501,7 @@ class BallWidget(QWidget):
         if event.buttons() & Qt.LeftButton:
             if not self.dragging and (event.globalPos() - self._press).manhattanLength() > 6:
                 self.dragging = True
+                self._anim.start(33)
                 self.panel.hide()
                 if self._stroll_dir:           # 拖拽覆盖闲逛：先停下
                     self._stroll_dir = 0
@@ -506,9 +513,10 @@ class BallWidget(QWidget):
     def mouseReleaseEvent(self, event):
         was_drag = self.dragging
         self.dragging = False
+        if was_drag:
+            self.update()
         if not was_drag and event.button() == Qt.LeftButton and self._head_mode:
-            self._msg = "小猫陪你看备忘录~"
-            self._msg_until = time.time() + 2.0
+            self.show_message("小猫陪你看备忘录~")
             self.update()
             return
         if not was_drag and event.button() == Qt.LeftButton:
@@ -544,7 +552,7 @@ class BallWidget(QWidget):
         act_yarn = m.addAction("玩毛线球")
         act_yarn.triggered.connect(self._play_yarn)
         m.addSeparator()
-        act_quit = m.addAction("退出小猫")
+        act_quit = m.addAction("退出 MemoCat")
         act_quit.triggered.connect(QApplication.instance().quit)
         m.exec_(event.globalPos())
 
