@@ -12,7 +12,8 @@ from .art import ACTS, CW, CH, _PX, _frames
 from .art.cute_head import _CUTE_HEAD
 from .config import CAT_W, CAT_H
 from .draw import draw_pixels
-from .editor import completion, open_editor
+from .editor import EditorWindow, completion, open_editor
+from .reminders import HeadNote
 from .head import expression, open_head
 from .idle import HeadIdle, IdleFrame
 from .interaction import DURATION, LINES, draw_prop, pose
@@ -84,6 +85,7 @@ class BallWidget(QWidget):
         self._message_timer = QTimer(self)
         self._message_timer.setSingleShot(True)
         self._message_timer.timeout.connect(self._clear_message)
+        self.head_note = HeadNote(self, completion(), self._edit_note)
         self._badge_timer = QTimer(self)
         self._badge_timer.timeout.connect(self._refresh_badge)
         completion().refreshed.connect(self._refresh_badge)
@@ -197,6 +199,12 @@ class BallWidget(QWidget):
         # 300 ms 内先闭眼再睁开，绘制本身不负责调度。
         return max(0.0, 1.0 - abs((time.monotonic() - self._blink_t0) / 0.15 - 1.0))
 
+    def _edit_note(self, iid):
+        open_editor()
+        window = EditorWindow._inst
+        if window is not None:
+            window._edit(iid)
+
     def _refresh_badge(self):
         try:
             items = read_doc()["items"]
@@ -204,6 +212,7 @@ class BallWidget(QWidget):
             return  # 读取失败时保留上一次的有效数量
         now = time.time() * 1000
         pending = [i for i in items if not i.get("done")]
+        self.head_note.refresh(pending)
         attention = any(i.get("urgency") == 0 or
                         (i.get("remindAt") is not None and i["remindAt"] <= now)
                         for i in pending)
@@ -222,6 +231,7 @@ class BallWidget(QWidget):
         self._last_line[kind] = random.choice(choices)
         self.show_message(self._last_line[kind])
         self._interaction = kind
+        self.head_note.hide()
         self._interaction_start = time.monotonic()
         self._anim.start(33)
 
@@ -232,6 +242,7 @@ class BallWidget(QWidget):
         if not self._interaction:
             return
         self._interaction = None
+        self.head_note.reposition()
         self._blink_timer.start(random.randint(2000, 5500))
         if not self.dragging:
             self._anim.stop()
@@ -266,6 +277,7 @@ class BallWidget(QWidget):
             return
         self._reminder = reminder
         self._msg = text
+        self.head_note.hide()
         self._msg_until = time.time() + 2.0
         self._message_timer.start(2000)
         self.update()
@@ -273,6 +285,7 @@ class BallWidget(QWidget):
     def _clear_message(self):
         self._reminder = False
         self._msg = ""
+        self.head_note.reposition()
         self.update()
 
     def _start_eat(self):
@@ -740,6 +753,7 @@ class BallWidget(QWidget):
         if was_drag:
             self._reset_idle()
             self.dragFinished.emit()
+            self.head_note.reposition()
             self.update()
         if event.button() == Qt.LeftButton and self._double_click:
             self._double_click = False

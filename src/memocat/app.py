@@ -10,7 +10,8 @@ from PyQt5.QtNetwork import QLocalSocket, QLocalServer
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QAction
 
 from .config import HOST, PORT_CANDS
-from .editor import EditorWindow, open_editor, make_icon
+from .editor import EditorWindow, completion, open_editor, make_icon
+from .reminders import ReminderCard
 from .panel import PanelWidget
 from .pet import BallWidget
 from .placement import Placement
@@ -27,6 +28,7 @@ class ReminderService:
         self.tray = tray
         self.cat = cat
         self.error = None
+        self.card = ReminderCard(cat, completion())
         self.timer = QTimer(tray)
         self.timer.timeout.connect(self.check)
         self.timer.start(30000)
@@ -57,6 +59,7 @@ class ReminderService:
         self.cat.show_message(summary, reminder=True)
         self.tray.showMessage(summary, details, QSystemTrayIcon.Information)
         EditorWindow.show_reminders(summary, details)
+        self.card.present(items)
 
 
 def start_server():

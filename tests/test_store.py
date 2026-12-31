@@ -21,6 +21,28 @@ class StoreTests(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
 
+    def test_snooze_protects_newer_actions(self):
+        item = {"id": "a", "title": "甲", "remindAt": 10, "notified": True}
+        with patch.object(store.time, "time", return_value=100):
+            for rows in ([], [dict(item, done=True)], [dict(item, remindAt=50000)],
+                         [dict(item, title="新标题")]):
+                store.write_doc({"items": rows})
+                before = self.data.read_bytes()
+                with self.assertRaises(store.DataError):
+                    store.snooze(item, 200000)
+                with self.assertRaises(store.DataError):
+                    store.set_done("a", True, expected=item)
+                self.assertEqual(before, self.data.read_bytes())
+            store.write_doc({"items": [item]})
+            before = self.data.read_bytes()
+            with self.assertRaises(store.DataError):
+                store.snooze(item, 99999)
+            with patch.object(store.os, "replace", side_effect=OSError), self.assertRaises(store.DataError):
+                store.snooze(item, 200000)
+            self.assertEqual(before, self.data.read_bytes())
+            store.snooze(item, 200000)
+            self.assertEqual(self.data.read_bytes(), self.mirror.read_bytes())
+
     def test_backups_and_mirror(self):
         for i in range(7):
             store.write_doc({"items": [], "n": i})

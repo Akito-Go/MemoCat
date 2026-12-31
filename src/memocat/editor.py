@@ -19,6 +19,7 @@ from .head import open_head
 from .draw import draw_pixels
 from .style import EDITOR_STYLE, DELETE_STYLE, ChoiceBox, ReminderEdit, Segments, ReminderSwitch, NotePaper
 from .stationery import icon, sticker, peeking_cat, empty_state
+from .reminders import item_menu
 from .timing import Reading, matches_time, read_time
 from .store import DataError, lock, find_item, log, pin_key, read_doc, set_done, toggle_pin, write_doc
 
@@ -39,8 +40,8 @@ class Completion(QObject):
     added = pyqtSignal()
     changed = pyqtSignal(object, bool)
 
-    def apply(self, iid, done):
-        if set_done(iid, done):
+    def apply(self, iid, done, expected=None):
+        if set_done(iid, done, expected):
             self.changed.emit(iid, done)
         # 即使条目已被其他入口处理或删除，也要让旧视图回读当前状态。
         self.refreshed.emit()
@@ -494,7 +495,7 @@ class EditorWindow(QWidget):
                     raise DataError("该备忘已在其他窗口更新，请重新打开后编辑。")
                 dlg.apply(doc)
                 write_doc(doc)
-            self.refresh()
+            completion().refreshed.emit()
 
     def _refresh_if_visible(self):
         if self.isVisible():
@@ -503,6 +504,10 @@ class EditorWindow(QWidget):
     @guard_data
     def _set_done(self, iid, done):
         completion().apply(iid, done)
+
+    @guard_data
+    def _row_menu(self, iid):
+        item_menu(self, iid, completion())
 
     @guard_data
     def _toggle_pin(self, iid):
@@ -517,7 +522,7 @@ class EditorWindow(QWidget):
                 doc = read_doc()
                 doc["items"] = [x for x in doc["items"] if x.get("id") != iid]
                 write_doc(doc)
-            self.refresh()
+            completion().refreshed.emit()
 
     @classmethod
     def show_reminders(cls, summary, details):
@@ -594,6 +599,9 @@ class EditorWindow(QWidget):
             u = min(max(int(it.get("urgency", 3)), 0), 3)
             row = QFrame()
             row.setObjectName("memo")
+            if iid:
+                row.setContextMenuPolicy(Qt.CustomContextMenu)
+                row.customContextMenuRequested.connect(lambda pos, i=iid: self._row_menu(i))
             row.setStyleSheet("#memo{background:%s;border:1px solid %s;border-radius:10px;}"
                               % ("#FFE7C8" if pinned else "#FFFFFF",
                                  "#E9AF72" if pinned else "#E5D5C5"))
@@ -618,6 +626,8 @@ class EditorWindow(QWidget):
                                 % ("#796F66" if done_flag else "#482616"))
             v.addWidget(t_lbl)
             meta_bits = [str(it.get("cat", "")) or "未分类", U_NAMES[u]]
+            if it.get("onHead"):
+                meta_bits.insert(0, "猫头展示中")
             if pinned:
                 meta_bits.insert(0, "置顶")
             ra = it.get("remindAt")

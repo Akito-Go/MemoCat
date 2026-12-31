@@ -10,10 +10,11 @@ from PyQt5.QtWidgets import (
 )
 
 from .config import PANEL_W, PANEL_H, NOTE_PAD, U_NAMES, U_COLORS
-from .style import EDITOR_STYLE, action_menu, menu_icon
+from .style import EDITOR_STYLE
+from .reminders import item_menu
 from .stationery import artwork, sticker, empty_state, icon
 from .editor import TimeHint, append_memo, completion, guard_data, open_editor
-from .store import DataError, find_item, pin_key, read_doc, toggle_pin, write_doc, lock
+from .store import DataError, pin_key, read_doc, toggle_pin, write_doc, lock
 
 
 EAR_SPACE = 16
@@ -279,20 +280,14 @@ class PanelWidget(QWidget):
 
     @guard_data
     def _row_menu(self, iid):
-        """右键单条备忘录：置顶 / 取消置顶。
+        """右键单条备忘录：置顶、猫头展示和到期延后。
         菜单打开期间面板禁止自动隐藏（菜单弹出会触发 leaveEvent，
         若不拦住，320ms 后面板连菜单一起消失）；菜单关闭后按鼠标
         位置决定去留：还在面板上就保持显示，交回 leaveEvent 逻辑。"""
         self.cancel_hide()
         self._menu_open = True
         try:
-            it = find_item(read_doc(), iid)
-            if it is None:
-                return
-            menu = action_menu()
-            act = menu.addAction(menu_icon("pin"), "取消置顶" if it.get("pinned") else "置顶")
-            act.triggered.connect(lambda: self._toggle_pin(iid))
-            menu.exec_(QCursor.pos())
+            item_menu(self, iid, completion())
         finally:
             self._menu_open = False
             if self.geometry().contains(QCursor.pos()):
@@ -381,6 +376,8 @@ class PanelWidget(QWidget):
                                 % ("#796F66" if done_flag else "#482616"))
             v.addWidget(t_lbl)
             meta_bits = [str(it.get("cat", "")), U_NAMES[u]]
+            if it.get("onHead"):
+                meta_bits.insert(0, "猫头展示中")
             if pinned:
                 meta_bits.insert(0, "置顶")
             ra = it.get("remindAt")

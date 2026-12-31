@@ -102,6 +102,154 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.panel._toggle_pin("removed")
         self.assertFalse((self.root / "memos.json.bak1").exists())
 
+    def choose_menu(self, text):
+        def select():
+            menu = self.app.activePopupWidget()
+            if menu is not None:
+                for action in menu.actions():
+                    if action.text() == text:
+                        menu.setActiveAction(action)
+                        QTest.keyClick(menu, Qt.Key_Return)
+                        return
+                menu.close()
+        QTimer.singleShot(60, select)
+
+    def test_head_note_menu_and_priority(self):
+        store.write_doc({"items": [{"id": "a", "title": "第一条", "pinned": True},
+                                   {"id": "b", "title": "第二条" * 12}]})
+        self.cat.show()
+        self.cat.move(self.app.primaryScreen().availableGeometry().topLeft())
+        note = self.cat.head_note
+        window = editor.EditorWindow()
+        self.addCleanup(window.close)
+        window.show()
+        self.choose_menu("挂在猫头上")
+        window._row_menu("a")
+        self.assertTrue(note.isVisible())
+        self.assertEqual(note.iid, "a")
+        self.assertGreater(note.y(), self.cat.y())
+        self.panel.popup_at(self.cat)
+        self.assertFalse(note.isVisible())
+        self.choose_menu("挂在猫头上")
+        self.panel._row_menu("b")
+        self.panel.hide()
+        self.assertEqual(note.iid, "b")
+        self.assertIn("第二条" * 12, note.label.toolTip())
+        self.assertTrue(self.app.primaryScreen().availableGeometry().contains(note.geometry()))
+        first, second = store.read_doc()["items"]
+        self.assertTrue(first["pinned"])
+        self.assertNotIn("onHead", first)
+        self.assertTrue(second["onHead"])
+        with patch.object(note, "edit") as edit:
+            note.label.click()
+            edit.assert_called_once_with("b")
+        self.cat._feed()
+        self.assertFalse(note.isVisible())
+        self.cat.show_message("到期", reminder=True)
+        self.assertFalse(note.isVisible())
+        self.cat._clear_message()
+        self.assertTrue(note.isVisible())
+        self.cat.hide_pet()
+        self.assertFalse(note.isVisible())
+        self.cat.show_pet()
+        self.assertTrue(note.isVisible())
+        note.remove()
+        self.assertFalse(note.isVisible())
+        self.assertEqual(len(store.read_doc()["items"]), 2)
+
+    def test_head_note_completion_and_deletion(self):
+        store.write_doc({"items": [{"id": "a", "title": "甲", "onHead": True}]})
+        self.cat.show_pet()
+        self.assertTrue(self.cat.head_note.isVisible())
+        editor.completion().apply("a", True)
+        self.assertFalse(self.cat.head_note.isVisible())
+        editor.completion().apply("a", False)
+        self.assertNotIn("onHead", store.read_doc()["items"][0])
+        store.set_on_head("a", True)
+        self.cat._refresh_badge()
+        self.assertTrue(self.cat.head_note.isVisible())
+        store.write_doc({"items": []})
+        self.cat._refresh_badge()
+        self.assertFalse(self.cat.head_note.isVisible())
+
+    def test_due_card_actions(self):
+        import time
+        from PyQt5.QtWidgets import QSystemTrayIcon
+        from memocat.app import ReminderService
+
+        store.write_doc({"items": [{"id": key, "title": key, "remindAt": 100}
+                                   for key in ("甲", "乙")]})
+        tray = QSystemTrayIcon()
+        service = ReminderService(tray, self.cat)
+        card = service.card
+        self.addCleanup(card.close)
+        with patch.object(tray, "showMessage"), patch.object(QApplication, "beep"):
+            service.check()
+            service.check()
+        self.assertTrue(card.isVisible())
+        self.assertEqual(len(card.items), 2)
+        card.next.click()
+        self.assertEqual(card.title.text(), "乙")
+        card.done.click()
+        card.done.click()
+        self.assertFalse(store.read_doc()["items"][0].get("done"))
+        self.assertTrue(store.read_doc()["items"][1]["done"])
+        self.assertEqual(card.title.text(), "甲")
+        start = int(time.time() * 1000)
+        self.choose_menu("10 分钟后")
+        card.later.click()
+        self.assertFalse(card.isVisible())
+        saved = store.read_doc()["items"][0]
+        self.assertFalse(saved["notified"])
+        self.assertTrue(start + 600000 <= saved["remindAt"] <= int(time.time() * 1000) + 600000)
+        self.assertFalse(store.due_reminders(saved["remindAt"] - 1))
+        self.assertEqual(store.due_reminders(saved["remindAt"])[0]["id"], "甲")
+        self.assertFalse(store.due_reminders(saved["remindAt"]))
+
+    def test_due_card_failed_write_and_external_change(self):
+        from memocat.reminders import ReminderCard
+        store.write_doc({"items": [{"id": "a", "title": "甲", "remindAt": 100}]})
+        card = ReminderCard(self.cat, editor.completion())
+        self.addCleanup(card.close)
+        card.present(store.due_reminders(200))
+        with patch.object(store.os, "replace", side_effect=OSError), \
+                patch.object(editor.QMessageBox, "warning") as warn:
+            card.done.click()
+            warn.assert_called_once()
+        self.assertTrue(card.isVisible())
+        self.assertFalse(store.read_doc()["items"][0].get("done"))
+        store.write_doc({"items": [{"id": "a", "title": "甲", "remindAt": 999}]})
+        with patch.object(editor.QMessageBox, "warning") as warn:
+            card.done.click()
+            warn.assert_called_once()
+        self.assertFalse(card.isVisible())
+        self.assertEqual(store.read_doc()["items"][0]["remindAt"], 999)
+
+    def test_due_card_close_and_custom_time(self):
+        from memocat.reminders import ReminderCard
+        from memocat.style import ReminderEdit
+        from PyQt5.QtCore import QDateTime, QTime
+        store.write_doc({"items": [{"id": "a", "title": "甲", "remindAt": 100}]})
+        card = ReminderCard(self.cat, editor.completion())
+        self.addCleanup(card.close)
+        card.present(store.due_reminders(200))
+        card.close()
+        self.assertFalse(store.read_doc()["items"][0].get("done"))
+        target = QDateTime.currentDateTime().addDays(2)
+        target.setTime(QTime(15, 30))
+        def custom():
+            dialog = self.app.activeModalWidget()
+            if dialog is not None:
+                dialog.findChild(ReminderEdit).setDateTime(target)
+                dialog.accept()
+        self.choose_menu("稍后提醒…")
+        QTimer.singleShot(140, lambda: self.choose_menu("自定义时间…"))
+        QTimer.singleShot(320, custom)
+        self.panel._row_menu("a")
+        item = store.read_doc()["items"][0]
+        self.assertEqual(item["remindAt"], target.toMSecsSinceEpoch())
+        self.assertFalse(item["notified"])
+
     def test_reminders_without_editor_and_after_close(self):
         from PyQt5.QtWidgets import QSystemTrayIcon
         from memocat.app import ReminderService

@@ -36,9 +36,16 @@ def reminder_ms(value):
 def normalize(doc):
     if not isinstance(doc, dict) or not isinstance(doc.get("items"), list):
         raise ValueError("缺少备忘列表")
+    displayed = False
     for item in doc["items"]:
         if not isinstance(item, dict):
             raise ValueError("备忘格式异常")
+        # 网页也会提交完成状态，统一移除已完成或重复的常驻标记。
+        if item.get("onHead"):
+            if displayed or item.get("done") or not item.get("id"):
+                item.pop("onHead")
+            else:
+                displayed = True
         if "remindAt" in item:
             item["remindAt"] = reminder_ms(item["remindAt"])
             if item["remindAt"] is not None:
@@ -66,11 +73,44 @@ def pin_key(item):
             item["remindAt"] if item.get("remindAt") is not None else float("inf"))
 
 
-def set_done(iid, done):
+def set_on_head(iid, enabled):
+    with lock:
+        doc = read_doc()
+        item = find_item(doc, iid)
+        if not item or item.get("done") or bool(item.get("onHead")) == enabled:
+            return
+        for row in doc["items"]:
+            row.pop("onHead", None)
+        if enabled:
+            item["onHead"] = True
+        write_doc(doc)
+
+
+def same_reminder(item, expected):
+    return (item is not None and not item.get("done") and
+            all(item.get(k) == expected.get(k) for k in ("id", "created", "title", "remindAt")))
+
+
+def snooze(expected, when_ms):
+    with lock:
+        doc = read_doc()
+        item = find_item(doc, expected["id"])
+        if not same_reminder(item, expected):
+            raise DataError("这条提醒已发生变化，请重新查看。")
+        now = int(time.time() * 1000)
+        if item.get("remindAt") is None or item["remindAt"] > now or when_ms <= now:
+            raise DataError("请为已到期的备忘选择未来的提醒时间。")
+        item.update(remindAt=when_ms, notified=False)
+        write_doc(doc)
+
+
+def set_done(iid, done, expected=None):
     """在最新存档上应用明确的目标状态，过期操作不反转状态或轮转备份。"""
     with lock:
         doc = read_doc()
         item = find_item(doc, iid)
+        if expected is not None and not same_reminder(item, expected):
+            raise DataError("这条提醒已发生变化，请重新查看。")
         if item is None or bool(item.get("done")) == done:
             return False
         item["done"] = done
