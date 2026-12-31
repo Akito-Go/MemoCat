@@ -92,7 +92,7 @@ python scripts/render_previews.py
 
 输出会覆盖 `assets/preview/` 下的历史 GIF。预览脚本单独启用全身模式，请在临时副本中运行。
 
-当前默认使用 `src/memocat/assets/head_calico.png`。图标使用静态坐姿，源码访问 `FRAMES` 或渲染全身动作时才载入 `art/animations.py`。Windows 和 Mac 桌面构建均排除该模块，保留像素猫头回退。将来恢复全身模式时同时移除两个构建脚本中的对应排除项。
+当前猫头和应用图标共用 `src/memocat/head.py` 的睁眼帧。源码访问 `FRAMES` 或渲染全身动作时才载入 `art/animations.py`。Windows 和 Mac 桌面构建均排除该模块，保留像素猫头回退。将来恢复全身模式时同时移除两个构建脚本中的对应排除项。
 
 `scripts/launch_cat.vbs` 是带 BOM 的 UTF-16 LE。用普通 UTF-8 保存会让 Windows 脚本宿主直接报错。
 
@@ -102,7 +102,9 @@ python scripts/render_previews.py
 
 `build/` 只放 PyInstaller 的中间文件和图标缓存，可以删，下次打包会再生。交付前将 `assets/使用说明.txt` 复制到 `dist/`。完整包脚本直接读取同一份原稿和 `dist/` 下的 exe。新增源码或资源目录时，核对 `scripts/make_release_zip.py` 的收集范围。
 
-Windows 必须在 Windows 上打包。脚本会拉 `win32timezone`，安装步骤还依赖 `pywin32`。macOS 不能打出这份 exe。
+从 Mac 构建 Windows x64 包时，启动 Docker Desktop 后执行 `python3 scripts/build_windows.py`。输入包含本地未提交改动，先核对 Git 状态。仅测试打包时用 `--output build/windows-check`。脚本在临时目录中运行 Windows 版 `scripts/build_exe.py --wine`，用英文名避开 Wine 的中文路径问题，发布时恢复中文名。工具镜像由 `scripts/Dockerfile.windows` 和脚本内的依赖版本确定。不要把仓库、用户数据或凭据挂进容器。
+
+在 Windows 上原生构建可直接使用下列命令。最后一步会安装程序并设置开机启动，仅在需要安装时执行。
 
 ```bash
 pip install PyQt5 Pillow pywin32 pyinstaller
@@ -119,19 +121,12 @@ python scripts/build_mac.py
 
 项目路径里有中文时，打包用的 Python 环境要放在纯英文路径，例如 `/tmp/memocat-venv`。放在仓库旁的 `.venv` 时，PyInstaller 会找不到 Qt 插件。
 
-Windows 安装包还没跟上当前源码。重打步骤在下一节。macOS 的 `dist/猫咪备忘录.dmg` 已包含编辑器绘制修复。
+## 7. Windows 包验收
 
-## 7. 待办：在 Windows 上重打 exe
-
-现有 exe 来自 2026-12-31 完整包，未包含后续的本地保存修复。重打后核对保存失败时原文件仍在，并验证备份轮转和编辑器重开。
-
-1. 核对待构建的本地提交和工作区，确认已包含保存修复。
-2. 若仓库路径含中文，把打包用的 Python 环境放在纯英文路径，再装依赖：`pip install PyQt5 Pillow pywin32 pyinstaller`。
-3. 在仓库根目录执行 `python scripts/build_exe.py`。产物是 `dist/猫咪备忘录.exe`。
-4. 执行 `python scripts/install.py`。它把 exe 和 `assets/web/index.html` 复制到 `%LOCALAPPDATA%\MemoCat`，并建桌面快捷方式和开机自启。目标里已有的 `memos.json` 不会被覆盖。
-5. 双击小猫，编辑器应留下且进程不退出。`%LOCALAPPDATA%\MemoCat\widget.log` 里应有 `editor opened via native window`，不应再出现 `NameError: name 'QRectF' is not defined`。
-
-macOS 打不出这份 exe，不要在 Mac 上跑 `scripts/build_exe.py` 来交差。
+1. 核对 x64 GUI 程序、猫头图标、Qt 平台插件和启动日志。Windows 打包只输出 exe，完整源码 ZIP 由 `scripts/make_release_zip.py` 单独生成。
+2. 将 exe 放入 Windows 可写的测试目录，启动后检查 `widget.log` 中的 `cat shown`、`started via PyQt5`，确认没有 `EXCEPT` 或 `FATAL`。
+3. 检查悬停、拖动、双击打开编辑器和托盘操作。新建测试备忘，关闭并重开，核对保存内容、失败保护和备份轮转。
+4. 安装版另用 `scripts/install.py` 验证快捷方式、开机启动及升级保留 `%LOCALAPPDATA%\MemoCat` 下的原有数据。原生桌面验收与 Wine 离屏验证分别记录。
 
 ## 8. 建议从哪读
 

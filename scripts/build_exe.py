@@ -18,18 +18,22 @@ PY = sys.executable
 # ---------- 1. 用新猫头贴图生成图标 ----------
 def make_ico():
     from PIL import Image
-    im = Image.open(os.path.join(SRC, "memocat", "assets", "head_calico.png")).convert("RGBA")
-    # 裁掉四周透明边，图标更饱满
-    bbox = im.getbbox()
-    im = im.crop(bbox)
-    ico_path = os.path.join(ROOT, "assets", "app.ico")
+    from PyQt5.QtGui import QImage
+    sys.path.insert(0, SRC)
+    from memocat.head import head_image
+
+    # 与桌面猫和 Mac 应用图标使用同一帧，不覆盖仓库里的历史素材。
+    frame = head_image().convertToFormat(QImage.Format_RGBA8888)
+    im = Image.frombytes("RGBA", (frame.width(), frame.height()),
+                         frame.constBits().asstring(frame.sizeInBytes()))
+    os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
+    ico_path = os.path.join(ROOT, "build", "app.ico")
     im.save(ico_path, sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     print("图标:", ico_path)
     return ico_path
 
 # ---------- 2. PyInstaller 打包 ----------
-def build(ico_path):
-    name = "猫咪备忘录"
+def build(ico_path, name="猫咪备忘录"):
     cmd = [
         PY, "-m", "PyInstaller",
         "--onefile", "--windowed", "--clean", "--noconfirm",
@@ -51,8 +55,33 @@ def build(ico_path):
     exe = os.path.join(ROOT, "dist", name + ".exe")
     assert os.path.exists(exe), exe
     print("打包完成:", exe, "%.1f MB" % (os.path.getsize(exe) / 1048576))
+    return exe
+
+
+def verify_windows_exe(exe):
+    from PyInstaller.archive.readers import CArchiveReader
+    import pefile
+
+    pe = pefile.PE(exe)
+    if (pe.FILE_HEADER.Machine != 0x8664 or pe.OPTIONAL_HEADER.Subsystem != 2
+            or pe.OPTIONAL_HEADER.CheckSum != pe.generate_checksum()
+            or not any(item.id == 14 for item in pe.DIRECTORY_ENTRY_RESOURCE.entries)):
+        sys.exit("Windows x64 GUI 程序、图标或校验和异常")
+    archive = CArchiveReader(exe)
+    files = {n.replace("\\", "/") for n in archive.toc}
+    modules = archive.open_embedded_archive("PYZ.pyz").toc
+    if ("PyQt5/Qt5/plugins/platforms/qwindows.dll" not in files
+            or not {"memocat.head", "memocat.app", "win32timezone"} <= modules.keys()
+            or "memocat.art.animations" in modules):
+        sys.exit("Windows 包内模块或 Qt 插件异常")
+
 
 if __name__ == "__main__":
     if sys.platform != "win32":
         sys.exit("请在 Windows 上构建 exe")
-    build(make_ico())
+    if sys.argv[1:] == ["--wine"]:
+        # Wine 在部分区域设置下无法写入中文 spec，交付时由宿主机恢复中文名。
+        exe = build(make_ico(), "MemoCat")
+        verify_windows_exe(exe)
+    else:
+        build(make_ico())

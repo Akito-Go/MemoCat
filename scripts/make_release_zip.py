@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_PATTERNS = (
     ".gitignore", "AGENTS.md", "README.md", "pyproject.toml", "widget.py",
     "src/memocat/*.py", "src/memocat/art/*.py", "src/memocat/assets/*.png",
-    "scripts/*.py", "scripts/*.vbs", "tests/*.py",
+    "scripts/*.py", "scripts/Dockerfile.windows", "scripts/*.vbs", "tests/*.py",
     "assets/app.ico", "assets/logo.png", "assets/使用说明.txt",
     "assets/web/index.html", "assets/preview/index.html", "assets/preview/*.gif",
 )
@@ -20,7 +20,7 @@ def build_release(root=ROOT):
     dist = root / "dist"
     exe = dist / "猫咪备忘录.exe"
     if not exe.is_file() or exe.is_symlink():
-        raise FileNotFoundError(f"请先在 Windows 上构建 {exe}")
+        raise FileNotFoundError(f"请先构建 {exe}")
     for name in ("widget.py", "assets/使用说明.txt", "assets/web/index.html",
                  "src/memocat/__init__.py", "src/memocat/__main__.py",
                  "src/memocat/assets/head_calico.png", "src/memocat/art/animations.py"):

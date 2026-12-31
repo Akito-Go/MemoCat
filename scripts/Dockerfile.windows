@@ -1,0 +1,7 @@
+# 由 build_windows.py 在独立目录构建，镜像内不包含项目源码。
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends wine64 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+ENV WINEDEBUG=-all WINEPREFIX=/tmp/memocat-wine QT_QPA_PLATFORM=offscreen PYTHONUTF8=1
+COPY tools /opt/python
+WORKDIR /work
