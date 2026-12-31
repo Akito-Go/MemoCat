@@ -5,14 +5,15 @@ import threading
 import time
 import traceback
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QObject
 from PyQt5.QtNetwork import QLocalSocket, QLocalServer
-from PyQt5.QtWidgets import QApplication, QSystemTrayIcon
+from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QAction
 
-from .config import HOST, PORT_CANDS, CAT_W, CAT_H
+from .config import HOST, PORT_CANDS
 from .editor import EditorWindow, open_editor, make_icon
 from .panel import PanelWidget
 from .pet import BallWidget
+from .placement import Placement
 from .style import action_menu, menu_icon
 from .server import Handler, _Server
 from .store import DataError, due_reminders, log
@@ -121,6 +122,42 @@ def instance_guard(web, enable_web):
     return guard
 
 
+class PetVisibility(QObject):
+    """托盘与右键菜单共享开关。隐藏状态仅在当前进程内有效。"""
+
+    def __init__(self, cat, tray, menu):
+        super().__init__(tray)
+        self.cat = cat
+        self.tray = tray
+        self.action = QAction(menu_icon("eye"), "隐藏小猫", self)
+        cat.visibility_action = self.action
+        menu.addAction(self.action)
+        menu.aboutToShow.connect(self.check_tray)
+        self.action.triggered.connect(self.toggle)
+        self.check = QTimer(self)
+        self.check.timeout.connect(self.check_tray)
+        self.check_tray()
+
+    def available(self):
+        return self.tray.isVisible() and self.tray.isSystemTrayAvailable()
+
+    def check_tray(self):
+        available = self.available()
+        if not available and self.check.isActive():
+            self.toggle()
+        self.action.setEnabled(available)
+
+    def toggle(self):
+        if self.check.isActive():
+            self.check.stop()
+            self.cat.show_pet()
+            self.action.setText("隐藏小猫")
+        elif self.available():
+            self.cat.hide_pet()
+            self.action.setText("显示小猫")
+            self.check.start(2000)
+
+
 def main():
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
@@ -143,7 +180,7 @@ def main():
     panel = PanelWidget()
     cat = BallWidget(panel)
     screen = app.primaryScreen().availableGeometry()
-    cat.move(screen.right() - CAT_W - 10, screen.bottom() - CAT_H + 2)
+    placement = Placement(cat)
     cat.show()
     log("cat shown at %d,%d (screen avail %dx%d)"
         % (cat.x(), cat.y(), screen.width(), screen.height()))
@@ -153,12 +190,14 @@ def main():
     tm = action_menu()
     a_open = tm.addAction(menu_icon("book"), "打开编辑器")
     a_open.triggered.connect(open_editor)
+    visibility = PetVisibility(cat, tray, tm)
     tm.addSeparator()
-    a_quit = tm.addAction(menu_icon("exit"), "退出 MemoCat")
+    a_quit = tm.addAction(menu_icon("exit"), "退出猫咪备忘录")
     a_quit.triggered.connect(app.quit)
     tray.setContextMenu(tm)
     tray.setToolTip("猫咪备忘录 · 悬停小猫浏览")
     tray.show()
+    visibility.check_tray()
     reminders = ReminderService(tray, cat)
     QTimer.singleShot(0, reminders.check)
     log("started via PyQt5")

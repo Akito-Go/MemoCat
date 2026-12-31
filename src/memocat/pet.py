@@ -4,7 +4,7 @@ import math
 import random
 import time
 
-from PyQt5.QtCore import Qt, QTimer, QPoint, QPointF, QRectF
+from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QPoint, QPointF, QRectF
 from PyQt5.QtGui import QColor, QPainter, QFont, QPen, QPixmap, QPainterPath
 from PyQt5.QtWidgets import QApplication, QWidget
 
@@ -20,9 +20,13 @@ from .store import DataError, read_doc
 class BallWidget(QWidget):
     """桌面宠物橘猫：眨眼/摆尾/踱步/打盹，悬停弹出备忘录面板"""
 
+    dragFinished = pyqtSignal()
+
     def __init__(self, panel):
         super().__init__()
         self.panel = panel
+        self.visibility_action = None
+        self._attention = False
         # 桌面宠物标准窗口组合：无边框 + 置顶 + 不进任务栏 + 真透明
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
                             Qt.Tool | Qt.CustomizeWindowHint)
@@ -109,11 +113,16 @@ class BallWidget(QWidget):
 
     def _refresh_badge(self):
         try:
-            count = sum(1 for i in read_doc()["items"] if not i.get("done"))
+            items = read_doc()["items"]
         except DataError:
             return  # 读取失败时保留上一次的有效数量
-        if count != self._urgent:
-            self._urgent = count
+        now = time.time() * 1000
+        pending = [i for i in items if not i.get("done")]
+        attention = any(i.get("urgency") == 0 or
+                        (i.get("remindAt") is not None and i["remindAt"] <= now)
+                        for i in pending)
+        if (len(pending), attention) != (self._urgent, self._attention):
+            self._urgent, self._attention = len(pending), attention
             self.update()
 
     def show_message(self, text):
@@ -491,15 +500,34 @@ class BallWidget(QWidget):
             else:
                 bx, by = w - 12, 12
             p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QPen(QColor(255, 255, 255, 230), 1.6))
-            p.setBrush(QColor("#dc2626"))
-            p.drawEllipse(QPointF(bx, by), 9, 9)
-            p.setPen(QColor(255, 255, 255))
             f = QFont()
             f.setBold(True)
             f.setPixelSize(11)
             p.setFont(f)
-            p.drawText(QRectF(bx - 11, by - 11, 22, 22), Qt.AlignCenter, str(self._urgent))
+            text = str(self._urgent) if self._urgent < 100 else "99+"
+            width = max(18, p.fontMetrics().horizontalAdvance(text) + 8)
+            # 固定靠近猫耳的左边缘，多位数向外扩展。
+            rect = QRectF(min(bx - 9, w - width - 2), by - 9, width, 18)
+            p.setPen(QPen(QColor(255, 255, 255, 230), 1.6))
+            p.setBrush(QColor("#DC2626" if self._attention else "#BC4A0D"))
+            p.drawRoundedRect(rect, 9, 9)
+            p.setPen(Qt.white)
+            p.drawText(rect, Qt.AlignCenter, text)
+
+    def hide_pet(self):
+        self.panel.hide()
+        self.hide()
+        for timer in (self._click_timer, self._blink_timer, self._anim,
+                      self._badge_timer, self._message_timer, self._act_timer):
+            timer.stop()
+        self._blink_t0 = None
+        self._clear_message()
+
+    def show_pet(self):
+        self._refresh_badge()
+        self._badge_timer.start(1000)
+        self._blink_timer.start(random.randint(2000, 5000))
+        self.show()
 
     # ---------------- 交互
     def enterEvent(self, event):
@@ -510,7 +538,7 @@ class BallWidget(QWidget):
         QTimer.singleShot(120, self._popup)
 
     def _popup(self):
-        if self.underMouse() and not self.dragging and not (self._stroll_dir and not self._stroll_paused):
+        if self.isVisible() and self.underMouse() and not self.dragging and not (self._stroll_dir and not self._stroll_paused):
             self.panel.popup_at(self)
 
     def leaveEvent(self, event):
@@ -544,6 +572,7 @@ class BallWidget(QWidget):
         was_drag = self.dragging
         self.dragging = False
         if was_drag:
+            self.dragFinished.emit()
             self.update()
         if event.button() == Qt.LeftButton and self._double_click:
             self._double_click = False
@@ -587,5 +616,7 @@ class BallWidget(QWidget):
         menu.addAction(menu_icon("food"), "喂它吃饭", self._feed)
         menu.addAction(menu_icon("yarn"), "玩毛线球", self._play_yarn)
         menu.addSeparator()
-        menu.addAction(menu_icon("exit"), "退出 MemoCat", QApplication.instance().quit)
+        if self.visibility_action is not None and self.visibility_action.isEnabled():
+            menu.addAction(self.visibility_action)
+        menu.addAction(menu_icon("exit"), "退出猫咪备忘录", QApplication.instance().quit)
         menu.exec_(event.globalPos())

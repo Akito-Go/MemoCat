@@ -30,6 +30,10 @@ def menu_icon(kind):
         p.drawLine(8, 11, 12, 15)
         p.drawLine(11, 9, 14, 12)
         p.drawLine(9, 16, 18, 16)
+    elif kind == "eye":
+        p.drawArc(QRectF(1, 5, 18, 17), 20 * 16, 140 * 16)
+        p.drawArc(QRectF(1, -2, 18, 17), 200 * 16, 140 * 16)
+        p.drawEllipse(QRectF(7, 7, 6, 6))
     elif kind == "exit":
         p.drawArc(QRectF(3, 3.5, 14, 14), 128 * 16, 284 * 16)
         p.drawLine(10, 2, 10, 9)

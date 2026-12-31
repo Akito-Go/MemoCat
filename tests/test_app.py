@@ -353,3 +353,115 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
             QTimer.singleShot(30, lambda c=choice: choose(c))
             window._del("sample", "1111")
             self.assertEqual(len(store.read_doc()["items"]), 0 if choice == "删除" else 1)
+
+    def test_position_saved_on_release_only(self):
+        from PyQt5.QtCore import QSettings
+        from memocat.placement import Placement
+
+        path = str(self.root / "position.ini")
+        settings = QSettings(path, QSettings.IniFormat)
+        placement = Placement(self.cat, settings)
+        self.cat.show()
+        center = self.cat.rect().center()
+        QTest.mousePress(self.cat, Qt.LeftButton, pos=center)
+        target = self.app.primaryScreen().availableGeometry().topLeft() + QPoint(65, 100)
+        self.app.sendEvent(self.cat, QMouseEvent(QEvent.MouseMove, center,
+                           target + center, Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+        self.assertFalse(settings.contains("catPosition"))
+        QTest.mouseRelease(self.cat, Qt.LeftButton, pos=center)
+        settings.sync()
+        self.assertTrue(settings.contains("catPosition"))
+        other = widget.BallWidget(self.panel)
+        self.addCleanup(other.close)
+        Placement(other, QSettings(path, QSettings.IniFormat))
+        self.assertEqual(other.pos(), target)
+        self.cat.move(-9999, -9999)
+        placement.remember()
+        self.assertTrue(any(s.availableGeometry().contains(self.cat.frameGeometry())
+                            for s in self.app.screens()))
+
+    def test_display_removed_resized_and_reconnected(self):
+        from unittest.mock import Mock
+        from PyQt5.QtCore import QRect
+        from memocat.placement import saved_position, restore_point
+
+        primary, second = Mock(), Mock()
+        primary.serialNumber.return_value = "a"
+        second.serialNumber.return_value = "b"
+        primary.availableGeometry.return_value = QRect(0, 30, 1113, 717)
+        second.availableGeometry.return_value = QRect(-1513, 0, 1513, 917)
+        primary.geometry = primary.availableGeometry
+        second.geometry = second.availableGeometry
+        size = self.cat.size()
+        saved = saved_position(second, QPoint(-813, 400), size)
+        self.assertEqual(restore_point(saved, [primary], primary, size), QPoint(500, 330))
+        second.availableGeometry.return_value = QRect(1113, 0, 913, 517)
+        self.assertEqual(restore_point(saved, [primary, second], primary, size),
+                         QPoint(1513, 200))
+        second.availableGeometry = Mock(return_value=QRect(1113, 30, 913, 390))
+        self.assertEqual(restore_point(saved, [primary, second], primary, size),
+                         QPoint(1513, 200))
+        self.assertEqual(restore_point(["broken"], [primary], primary, size), QPoint(989, 630))
+
+    def test_hide_restore_and_reminders(self):
+        from PyQt5.QtWidgets import QSystemTrayIcon, QMenu
+        from memocat.app import PetVisibility, ReminderService
+
+        self.cat.show()
+        self.panel.popup_at(self.cat)
+        tray, menu = QSystemTrayIcon(), QMenu()
+        with patch.object(tray, "isVisible", return_value=True), \
+                patch.object(tray, "isSystemTrayAvailable", return_value=True) as available, \
+                patch.object(tray, "showMessage") as send, patch.object(QApplication, "beep"):
+            visibility = PetVisibility(self.cat, tray, menu)
+            service = ReminderService(tray, self.cat)
+            self.cat._start_blink()
+            self.cat.visibility_action.trigger()
+            self.assertFalse(self.cat.isVisible())
+            self.assertFalse(self.panel.isVisible())
+            self.assertFalse(self.cat._anim.isActive())
+            self.assertFalse(self.cat._blink_timer.isActive())
+            self.assertFalse(self.cat._badge_timer.isActive())
+            self.assertEqual(menu.actions()[0].text(), "显示小猫")
+            store.write_doc({"items": [{"id": "a", "remindAt": 1}]})
+            service.check()
+            send.assert_called_once()
+            self.assertFalse(self.cat.isVisible())
+            menu.actions()[0].trigger()
+            self.assertTrue(self.cat.isVisible())
+            self.assertEqual(self.cat._urgent, 1)
+            self.assertTrue(self.cat._blink_timer.isActive())
+            self.assertTrue(self.cat._badge_timer.isActive())
+            visibility.toggle()
+            available.return_value = False
+            visibility.check_tray()
+            self.assertTrue(self.cat.isVisible())
+            self.assertFalse(visibility.action.isEnabled())
+            visibility.toggle()
+            self.assertTrue(self.cat.isVisible())
+
+    def test_badge_color_tracks_time_and_priority_without_count_change(self):
+        store.write_doc({"items": [{"urgency": 0, "done": True},
+                                   {"urgency": 1, "remindAt": 200000}]})
+        with patch("memocat.pet.time.time", return_value=100):
+            self.cat._refresh_badge()
+            normal = self.cat.grab().toImage()
+            self.assertFalse(self.cat._attention)
+        with patch("memocat.pet.time.time", return_value=200):
+            self.cat._refresh_badge()
+            self.assertTrue(self.cat._attention)
+            self.assertNotEqual(self.cat.grab().toImage(), normal)
+        store.write_doc({"items": [{"urgency": 0}]})
+        self.cat._refresh_badge()
+        self.assertTrue(self.cat._attention)
+        store.write_doc({"items": [{"urgency": 3}]})
+        self.cat._refresh_badge()
+        self.assertEqual(self.cat.grab().toImage(), normal)
+        images = []
+        for count in (99, 100, 101):
+            store.write_doc({"items": [{}] * count})
+            self.cat._refresh_badge()
+            self.assertEqual(self.cat._urgent, count)
+            images.append(self.cat.grab().toImage())
+        self.assertNotEqual(images[0], images[1])
+        self.assertEqual(images[1], images[2])
