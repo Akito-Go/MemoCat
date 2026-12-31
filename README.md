@@ -8,7 +8,7 @@
 
 ## 运行
 
-需要 Python 3 和 PyQt5。
+需要 Python 3.9 以上和 PyQt5。
 
 ```bash
 pip install PyQt5
@@ -22,10 +22,12 @@ python widget.py
 ## 操作
 
 - 悬停：弹出备忘录面板
-- 单击：开始或停止闲逛
+- 单击：显示陪伴提示
 - 双击：打开编辑器
-- 右键：喂食、玩毛线球、退出
-- 拖拽：挣扎
+- 右键：打开编辑器、喂食、玩毛线球、退出
+- 拖拽：移动猫头
+
+当前使用大头模式，猫头会眨眼。喂食和玩毛线球显示文字提示，旧版全身动画不自动播放。
 
 ## 数据
 
@@ -41,7 +43,7 @@ python widget.py
 
 `dist/` 只放构建产物，不进 git。两边的安装包同名：Windows 是 `猫咪备忘录.exe`，macOS 是 `猫咪备忘录.dmg`。`build/` 是打包中间目录，也可以删，下次打包会再生。
 
-Windows 的 exe 必须在 Windows 上重新打包，才会带上当前源码。macOS 打不出这份 exe。仓库里现有的 `dist/猫咪备忘录.exe` 早于 `src/` 拆分，和现在的代码不是同一份程序。重打步骤写在 `AGENTS.md` 的「待办：在 Windows 上重打 exe」。
+Windows exe 来自 2026-12-31 完整包，未包含后续的本地保存修复。要让 exe 与当前源码一致，请在 Windows 上重新打包并验证，详见 `AGENTS.md` 第 7 节。
 
 Windows：
 
@@ -51,7 +53,7 @@ python scripts/build_exe.py
 python scripts/install.py
 ```
 
-`scripts/build_exe.py` 生成 `dist/猫咪备忘录.exe`。`scripts/install.py` 把它装到 `%LOCALAPPDATA%\MemoCat`，并创建桌面快捷方式和开机自启。也可以双击 `scripts/launch_cat.vbs`。
+`scripts/build_exe.py` 生成 `dist/猫咪备忘录.exe`。`scripts/install.py` 把它装到 `%LOCALAPPDATA%\MemoCat`，并创建桌面快捷方式和开机自启。`scripts/launch_cat.vbs` 启动的是 Python 源码及其守护程序，数据位置与安装版不同。
 
 macOS：
 
@@ -70,9 +72,9 @@ python scripts/build_mac.py
 | `src/memocat/` | 小猫、面板、编辑器、本地 HTTP、像素帧 |
 | `assets/web/index.html` | 网页编辑器 |
 | `assets/app.ico` | 软件图标 |
-| `assets/preview/` | 动作预览 |
+| `assets/preview/` | 旧版全身动画预览 |
+| `assets/使用说明.txt` | 发布用说明原稿，交付时复制到 `dist/` |
 | `scripts/` | 打包、安装、预览和 Windows 启动脚本 |
 | `dist/` | 构建产物（`猫咪备忘录.exe` / `猫咪备忘录.dmg`），不进 git |
 | `build/` | 打包中间文件，不进 git，可删 |
 | `AGENTS.md` | 后续开发约定 |
-| `archive/` | 旧的开发脚本和截图，不要再跑 |

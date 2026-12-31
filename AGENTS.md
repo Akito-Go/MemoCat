@@ -1,4 +1,4 @@
-# MemoCat 开发指导（2026-10-12）
+# MemoCat 开发指导（2026-12-31）
 
 桌面上一只三花猫，用来看和改本地备忘。它不是网页应用，也不是只要一个窗口：猫、备忘面板、原生编辑器、一份 `memos.json` 绑在同一个进程里。
 
@@ -36,8 +36,8 @@ python widget.py
 小猫在 `src/memocat/pet.py`：
 
 - 悬停：弹出备忘面板
-- 单击：开始或停止闲逛
-- 拖拽：挣扎，并打断闲逛
+- 单击：显示陪伴提示
+- 拖拽：移动猫头
 - 双击或右键「打开编辑器」：打开原生编辑器
 - 右键还可以喂食、玩毛线球、退出
 
@@ -76,7 +76,7 @@ assets/web/index.html
 - Windows 安装包：exe 旁边。`scripts/install.py` 另把 `index.html` 复制到同一层
 - macOS 安装包：`~/Library/Application Support/MemoCat`。页面打进 .app，不跟备忘放一起
 
-升级只覆盖程序。已有的 `memos.json` 不要覆盖。这两个数据文件和 `dist/`、`build/` 都不进 git。
+升级只覆盖程序。已有的 `memos.json` 不要覆盖。数据、日志、轮转备份、镜像和 `dist/`、`build/` 都不进 git。
 
 ## 5. 改界面时不要踩的坑
 
@@ -88,9 +88,9 @@ assets/web/index.html
 python scripts/render_previews.py
 ```
 
-输出在 `assets/preview/`。
+输出会覆盖 `assets/preview/` 下的历史 GIF。当前大头模式不会重现旧版全身动作，请在临时副本中运行。
 
-`archive/wire/` 里的脚本按旧的单文件 `widget.py` 拼接帧，路径也是旧机器的。不要运行。
+当前默认使用 `src/memocat/assets/head_calico.png`。全身动画仍被导入，编辑器图标和预览依赖像素帧。
 
 `scripts/launch_cat.vbs` 和 `scripts/watchdog.vbs` 是带 BOM 的 UTF-16 LE。用普通 UTF-8 保存会让 Windows 脚本宿主直接报错。
 
@@ -98,7 +98,7 @@ python scripts/render_previews.py
 
 产品名跟安装包一致：`猫咪备忘录.exe`、`猫咪备忘录.dmg`，磁盘映像里是 `猫咪备忘录.app`。包标识是 `com.memocat.desktop`。
 
-`build/` 只放 PyInstaller 的中间文件和图标缓存，可以删，下次打包会再生。交给别人的是 `dist/`。
+`build/` 只放 PyInstaller 的中间文件和图标缓存，可以删，下次打包会再生。交付前将 `assets/使用说明.txt` 复制到 `dist/`。完整包脚本直接读取同一份原稿，运行前需核对脚本中的 Windows 路径。
 
 Windows 必须在 Windows 上打包。脚本会拉 `win32timezone`，安装步骤还依赖 `pywin32`。macOS 不能打出这份 exe。
 
@@ -121,9 +121,9 @@ Windows 安装包还没跟上当前源码。重打步骤在下一节。macOS 的
 
 ## 7. 待办：在 Windows 上重打 exe
 
-`dist/猫咪备忘录.exe` 是 `src/` 拆分之前的快照，里面没有编辑器绘制修复。目录后来怎么挪，都不会改写这个已经打好的文件。要让 Windows 包和当前源码一致，在 Windows 上做下面这些事。做完后删掉这一节。
+现有 exe 来自 2026-12-31 完整包，未包含后续的本地保存修复。重打后核对保存失败时原文件仍在，并验证备份轮转和编辑器重开。
 
-1. 拉最新 `main`。
+1. 核对待构建的本地提交和工作区，确认已包含保存修复。
 2. 若仓库路径含中文，把打包用的 Python 环境放在纯英文路径，再装依赖：`pip install PyQt5 Pillow pywin32 pyinstaller`。
 3. 在仓库根目录执行 `python scripts/build_exe.py`。产物是 `dist/猫咪备忘录.exe`。
 4. 执行 `python scripts/install.py`。它把 exe 和 `assets/web/index.html` 复制到 `%LOCALAPPDATA%\MemoCat`，并建桌面快捷方式和开机自启。目标里已有的 `memos.json` 不会被覆盖。
@@ -136,10 +136,10 @@ macOS 打不出这份 exe，不要在 Mac 上跑 `scripts/build_exe.py` 来交�
 1. `widget.py`：启动入口只有一层转发。
 2. `src/memocat/app.py`：单实例、端口、猫和托盘怎样一起起来。
 3. `src/memocat/config.py`：数据最终写到哪。
-4. `src/memocat/pet.py`：鼠标怎样变成闲逛、拖拽和打开编辑器。
+4. `src/memocat/pet.py`：大头模式、拖拽和打开编辑器。
 5. `src/memocat/editor.py`：备忘怎样改和怎样画。
 
 ## 9. 还没确认的问题
 
 - 仓库里没有测试套件。改动是否可用，要靠源码启动、看 `widget.log`，打包后再打开对应安装包。
-- 旧 exe 双击后是否还能编辑，要在 Windows 上打开现有的 `dist/猫咪备忘录.exe` 才能确认。当前源码的 Windows 包按上一节重打。
+- 现有 exe 尚未在 Windows 实机验证。
