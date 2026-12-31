@@ -340,7 +340,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
 
     def test_segmented_controls_and_reminder_round_trip(self):
         dialog = editor.ItemDialog(["工作", "生活"])
-        self.addCleanup(dialog.close)
+        self.addCleanup(dialog.accept)
         dialog.show()
         self.assertEqual(dialog.e_u.currentIndex(), 3)
         for i in range(4):
@@ -354,7 +354,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.assertEqual(item["urgency"], 1)
         self.assertEqual(item["note"], "第一行\n第二行")
         reopened = editor.ItemDialog(["工作", "生活"], item)
-        self.addCleanup(reopened.close)
+        self.addCleanup(reopened.accept)
         self.assertTrue(reopened.e_rm_on.isChecked())
         self.assertEqual(reopened.e_u.currentIndex(), 1)
         reopened.e_rm_on.click()
@@ -384,6 +384,82 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         QTest.mouseClick(window.f_state.group.button(2), Qt.LeftButton)
         action("pin")
         self.assertFalse(store.read_doc()["items"][0]["pinned"])
+
+    def test_window_shortcuts(self):
+        from PyQt5.QtCore import QSettings
+        from memocat.placement import Placement
+        from memocat.settings import PetSettings
+
+        self.cat.show()
+        prefs = QSettings(str(self.root / "keys.ini"), QSettings.IniFormat)
+        settings = PetSettings(Placement(self.cat, prefs), self.cat.show)
+        window = editor.EditorWindow()
+        for widget in (window, settings, editor.ItemDialog(["工作"])):
+            self.addCleanup(widget.close)
+            for key, modifier in ((Qt.Key_W, Qt.ControlModifier), (Qt.Key_Escape, Qt.NoModifier)):
+                widget.show()
+                widget.activateWindow()
+                QTest.qWait(35)
+                QTest.keyClick(widget.focusWidget() or widget, key, modifier)
+                self.assertFalse(widget.isVisible(), widget.windowTitle())
+                self.assertTrue(self.cat.isVisible())
+
+    def test_new_save_shortcuts(self):
+        window = editor.EditorWindow()
+        self.addCleanup(window.close)
+        window.show()
+        window.activateWindow()
+        QTest.qWait(35)
+
+        def fill():
+            dialog = self.app.activeModalWidget()
+            if isinstance(dialog, editor.ItemDialog):
+                dialog.e_title.setText("快捷记录")
+                dialog.e_note.setFocus()
+                dialog.e_note.setPlainText("第一行\n第二行")
+                QTest.keyClick(dialog.e_note, Qt.Key_S, Qt.ControlModifier)
+                if dialog.isVisible():
+                    dialog.done(0)
+
+        QTimer.singleShot(50, fill)
+        QTest.keyClick(window, Qt.Key_N, Qt.ControlModifier)
+        self.assertTrue(window.isVisible())
+        items = store.read_doc()["items"]
+        self.assertEqual([(i["title"], i["note"]) for i in items], [("快捷记录", "第一行\n第二行")])
+
+    def test_unsaved_close_shortcuts(self):
+        from PyQt5.QtWidgets import QMessageBox
+        dialog = editor.ItemDialog(["工作"], {"title": "原内容"})
+        self.addCleanup(dialog.accept)
+        dialog.show()
+        dialog.activateWindow()
+        QTest.qWait(35)
+        dialog.e_title.setText("草稿")
+        choices = []
+        def choose(text):
+            box = self.app.activeModalWidget()
+            if isinstance(box, QMessageBox):
+                choices.append(box.defaultButton().text())
+                if text:
+                    next(b for b in box.buttons() if b.text() == text).click()
+                else:
+                    QTest.keyClick(box, Qt.Key_Escape)
+
+        QTimer.singleShot(35, lambda: choose(None))
+        QTest.keyClick(dialog.e_title, Qt.Key_W, Qt.ControlModifier)
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.e_title.text(), "草稿")
+        for close in (dialog.close, next(b for b in dialog.findChildren(QPushButton)
+                                         if b.text() == "取消").click):
+            QTimer.singleShot(35, lambda: choose("继续编辑"))
+            close()
+            self.assertTrue(dialog.isVisible())
+        QTest.qWait(35)
+        QTimer.singleShot(35, lambda: choose("放弃更改"))
+        QTest.keyClick(dialog.e_title, Qt.Key_Escape)
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(choices, ["继续编辑"] * 4)
+        self.assertEqual(dialog.result(), dialog.Rejected)
 
     def test_delete_dialog_requires_explicit_confirmation(self):
         from PyQt5.QtWidgets import QMessageBox
@@ -452,6 +528,107 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.assertEqual(restore_point(saved, [primary, second], primary, size),
                          QPoint(1513, 200))
         self.assertEqual(restore_point(["broken"], [primary], primary, size), QPoint(989, 630))
+
+    def test_settings_sizes_and_persistence(self):
+        from PyQt5.QtCore import QSettings
+        from memocat.placement import Placement
+        from memocat.settings import PetSettings
+        from memocat.config import CAT_W, CAT_H
+
+        path = str(self.root / "cat.ini")
+        prefs = QSettings(path, QSettings.IniFormat)
+        prefs.setValue("catSize", "invalid")
+        place = Placement(self.cat, prefs)
+        dialog = PetSettings(place, self.cat.show)
+        self.addCleanup(dialog.close)
+        self.cat.show()
+        dialog.open_settings()
+        self.assertEqual(dialog.sizes.currentIndex(), 1)
+        self.cat.move(100, 100)
+        place.remember()
+        original = prefs.value("catPosition")
+        for index, scale in enumerate((.75, 1, 1.25, 1.5)):
+            QTest.mouseClick(dialog.sizes.group.button(index), Qt.LeftButton)
+            self.assertEqual(self.cat.width(), round(CAT_W * scale))
+            self.assertEqual(self.cat.height(), round(CAT_H * scale))
+            self.assertEqual(prefs.value("catPosition"), original)
+            self.assertFalse(self.cat.grab().isNull())
+        QTest.mouseClick(dialog.quiet, Qt.LeftButton)
+        dialog.close()
+        prefs.sync()
+        other = widget.BallWidget(self.panel)
+        self.addCleanup(other.close)
+        restored = PetSettings(Placement(other, QSettings(path, QSettings.IniFormat)), other.show)
+        self.addCleanup(restored.close)
+        self.assertTrue(other.quiet)
+        self.assertEqual(other.size(), self.cat.size())
+        restored.reset()
+        self.assertFalse(other.quiet)
+        self.assertEqual(other.width(), CAT_W)
+        self.assertEqual(prefs.value("catPosition"), original)
+        self.assertFalse(Path(store.DATA).exists())
+
+    def test_quiet_retains_actions_and_due_notifications(self):
+        from PyQt5.QtWidgets import QSystemTrayIcon
+        from memocat.app import ReminderService
+
+        self.cat._feed()
+        self.assertTrue(self.cat._msg)
+        self.cat.set_quiet(True)
+        for action in ("pet", "eat", "yarn"):
+            self.cat._interact(action)
+            self.assertEqual(self.cat._interaction, action)
+            self.assertFalse(self.cat._msg)
+        tray = QSystemTrayIcon()
+        service = ReminderService(tray, self.cat)
+        store.write_doc({"items": [{"id": "a", "remindAt": 1}]})
+        with patch.object(tray, "showMessage") as send, patch.object(QApplication, "beep") as beep:
+            service.check()
+            send.assert_called_once()
+            beep.assert_called_once()
+        self.cat.set_quiet(False)
+        self.cat.set_quiet(True)
+        self.assertIn("1 条", self.cat._msg)
+        self.assertTrue(self.cat._reminder)
+
+    def test_locate_hidden_and_repeat_launch(self):
+        from PyQt5.QtCore import QSettings
+        from PyQt5.QtWidgets import QSystemTrayIcon, QMenu
+        from memocat.app import PetVisibility, instance_guard
+        from memocat.placement import Placement
+        from memocat.settings import PetSettings
+        from PyQt5.QtGui import QCursor
+
+        tray, menu = QSystemTrayIcon(), QMenu()
+        place = Placement(self.cat, QSettings(str(self.root / "loc.ini"), QSettings.IniFormat))
+        visibility = PetVisibility(self.cat, tray, menu)
+        dialog = PetSettings(place, visibility.reveal)
+        self.addCleanup(dialog.close)
+        self.cat.show()
+        with patch.object(visibility, "available", return_value=True):
+            visibility.toggle()
+            self.assertFalse(self.cat.isVisible())
+            dialog.locate()
+            self.assertTrue(self.cat.isVisible())
+            self.assertEqual(visibility.action.text(), "隐藏小猫")
+            screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+            self.assertEqual(self.cat.frameGeometry().center(), screen.availableGeometry().center())
+            visibility.toggle()
+            name = "MemoCatTest-" + self.root.name
+            calls = []
+            def connect(web):
+                return instance_guard(web, lambda: calls.append("web"), visibility.reveal, name)
+            guard = connect(False)
+            self.assertIsNotNone(guard)
+            self.addCleanup(guard.close)
+            self.assertIsNone(connect(True))
+            QTest.qWait(50)
+            self.assertEqual(calls, ["web"])
+            self.assertFalse(self.cat.isVisible())
+            self.assertIsNone(connect(False))
+            QTest.qWait(50)
+            self.assertTrue(self.cat.isVisible())
+            self.assertEqual(calls, ["web"])
 
     def test_hide_restore_and_reminders(self):
         from PyQt5.QtWidgets import QSystemTrayIcon, QMenu

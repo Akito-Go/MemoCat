@@ -5,10 +5,10 @@ import traceback
 from functools import lru_cache, wraps
 
 from PyQt5.QtCore import Qt, QSize, QObject, pyqtSignal
-from PyQt5.QtGui import QPainter, QIcon, QPixmap
+from PyQt5.QtGui import QPainter, QIcon, QPixmap, QKeySequence
 from PyQt5.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea, QFrame,
-    QPushButton, QDialog, QLineEdit,
+    QPushButton, QDialog, QLineEdit, QShortcut,
     QMessageBox, QInputDialog, QGridLayout,
 )
 
@@ -73,6 +73,33 @@ def _uid():
         s = AL[n % 36] + s
         n //= 36
     return ("m" + s)[-12:]
+
+
+def window_shortcut(window, key, callback):
+    # Qt 在 macOS 上将 Ctrl 映射到 Command。仅当前窗口响应，长按不连续触发。
+    shortcut = QShortcut(QKeySequence(key), window)
+    shortcut.setAutoRepeat(False)
+    shortcut.activated.connect(callback)
+    return shortcut.key().toString(QKeySequence.NativeText)
+
+
+def confirm_discard(parent, title, message, action, cancel):
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setText(message)
+    destructive = box.addButton(action, QMessageBox.DestructiveRole)
+    b_cancel = box.addButton(cancel, QMessageBox.RejectRole)
+    destructive.setStyleSheet(DELETE_STYLE)
+    destructive.setIcon(icon("paw", "#FFFFFF"))
+    b_cancel.setIcon(icon("paw", "#936549"))
+    for button in (destructive, b_cancel):
+        button.setCursor(Qt.PointingHandCursor)
+        button.setMinimumWidth(94)
+    box.setDefaultButton(b_cancel)
+    box.setEscapeButton(b_cancel)
+    window_shortcut(box, "Ctrl+W", b_cancel.click)
+    box.exec_()
+    return box.clickedButton() is destructive
 
 
 class ItemDialog(QDialog):
@@ -176,6 +203,21 @@ class ItemDialog(QDialog):
         hbtn.addWidget(b_ok)
         g.addLayout(hbtn, 5, 0, 1, 2)
         self.e_title.setFocus()
+        self._initial = self._form_state()
+        window_shortcut(self, "Ctrl+W", self.reject)
+        b_ok.setToolTip("保存 " + window_shortcut(self, "Ctrl+S", b_ok.click))
+
+    def _form_state(self):
+        return (self.e_title.text(), self.e_note.toPlainText(), self.e_cat.currentText(),
+                self.e_u.currentIndex(), self.e_rm.dateTime() if self.e_rm_on.isChecked() else None,
+                tuple(getattr(self, "_new_cats", ())))
+
+    def reject(self):
+        # Esc、取消、窗口关闭按钮及关闭快捷键统一走这里。
+        if self._form_state() != self._initial and not confirm_discard(
+                self, "未保存的更改", "备忘还没有保存，要放弃更改吗？", "放弃更改", "继续编辑"):
+            return
+        super().reject()
 
     def _new_cat(self):
         txt, ok = QInputDialog.getText(self, "新建分类", "分类名：")
@@ -258,6 +300,9 @@ class EditorWindow(QWidget):
         b_add.setObjectName("primary")
         b_add.setCursor(Qt.PointingHandCursor)
         b_add.clicked.connect(lambda: self._add())
+        b_add.setToolTip("新建 " + window_shortcut(self, "Ctrl+N", b_add.click))
+        window_shortcut(self, "Ctrl+W", self.close)
+        window_shortcut(self, "Esc", self.close)
         head.addWidget(b_add)
         root.addLayout(head)
 
@@ -345,20 +390,7 @@ class EditorWindow(QWidget):
     @guard_data
     def _del(self, iid, title):
         """删除前确认，默认取消。"""
-        box = QMessageBox(self)
-        box.setWindowTitle("删除备忘")
-        box.setText("确定删除「%s」？" % title[:30])
-        b_del = box.addButton("删除", QMessageBox.DestructiveRole)
-        b_cancel = box.addButton("取消", QMessageBox.RejectRole)
-        b_del.setStyleSheet(DELETE_STYLE)
-        b_del.setIcon(icon("paw", "#FFFFFF"))
-        b_cancel.setIcon(icon("paw", "#936549"))
-        for button in (b_del, b_cancel):
-            button.setCursor(Qt.PointingHandCursor)
-            button.setMinimumWidth(94)
-        box.setDefaultButton(b_cancel)
-        box.exec_()
-        if box.clickedButton() is b_del:
+        if confirm_discard(self, "删除备忘", "确定删除「%s」？" % title[:30], "删除", "取消"):
             with lock:
                 doc = read_doc()
                 doc["items"] = [x for x in doc["items"] if x.get("id") != iid]

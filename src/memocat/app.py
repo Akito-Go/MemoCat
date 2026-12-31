@@ -14,6 +14,7 @@ from .editor import EditorWindow, open_editor, make_icon
 from .panel import PanelWidget
 from .pet import BallWidget
 from .placement import Placement
+from .settings import PetSettings
 from .style import action_menu, menu_icon
 from .server import Handler, _Server
 from .store import DataError, due_reminders, log
@@ -77,17 +78,15 @@ def start_server():
     return srv
 
 
-def instance_guard(web, enable_web):
-    """仅接收同用户本地实例的 --web 请求，普通重复启动直接退出。"""
-    name = "MemoCatWidget"
+def instance_guard(web, enable_web, reveal, name="MemoCatWidget"):
+    """普通重复启动唤出已隐藏的小猫，--web 仍只打开网页服务。"""
     client = QLocalSocket()
     client.connectToServer(name)
     if client.waitForConnected(300):
-        if web:
-            client.write(b"web\n")
-            client.flush()
-            if client.bytesToWrite():
-                client.waitForBytesWritten(500)
+        client.write(b"web\n" if web else b"pet\n")
+        client.flush()
+        if client.bytesToWrite():
+            client.waitForBytesWritten(500)
         client.disconnectFromServer()
         return None
 
@@ -109,6 +108,8 @@ def instance_guard(web, enable_web):
                 peer.abort()
                 if command == b"web\n":
                     enable_web()
+                elif command == b"pet\n":
+                    reveal()
 
         peer.disconnected.connect(peer.deleteLater)
         peer.readyRead.connect(receive)
@@ -147,6 +148,11 @@ class PetVisibility(QObject):
             self.toggle()
         self.action.setEnabled(available)
 
+    def reveal(self):
+        if self.check.isActive():
+            self.toggle()
+        self.cat.raise_()
+
     def toggle(self):
         if self.check.isActive():
             self.check.stop()
@@ -172,7 +178,7 @@ def main():
             srv = start_server()
 
     web = "--web" in sys.argv[1:]
-    guard = instance_guard(web, enable_web)
+    guard = instance_guard(web, enable_web, lambda: visibility.reveal())
     if guard is None:
         return
     if web:
@@ -181,16 +187,19 @@ def main():
     cat = BallWidget(panel)
     screen = app.primaryScreen().availableGeometry()
     placement = Placement(cat)
-    cat.show()
-    log("cat shown at %d,%d (screen avail %dx%d)"
-        % (cat.x(), cat.y(), screen.width(), screen.height()))
-
     icon = make_icon()
     tray = QSystemTrayIcon(icon)
     tm = action_menu()
     a_open = tm.addAction(menu_icon("book"), "打开编辑器")
     a_open.triggered.connect(open_editor)
+    cat.settings_action = tm.addAction(menu_icon("settings"), "小猫设置")
     visibility = PetVisibility(cat, tray, tm)
+    settings = PetSettings(placement, visibility.reveal)
+    cat.settings_action.triggered.connect(settings.open_settings)
+    tm.addAction(menu_icon("locate"), "找回小猫", settings.locate)
+    cat.show()
+    log("cat shown at %d,%d (screen avail %dx%d)"
+        % (cat.x(), cat.y(), screen.width(), screen.height()))
     tm.addSeparator()
     a_quit = tm.addAction(menu_icon("exit"), "退出猫咪备忘录")
     a_quit.triggered.connect(app.quit)

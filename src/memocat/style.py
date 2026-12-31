@@ -30,6 +30,17 @@ def menu_icon(kind):
         p.drawLine(8, 11, 12, 15)
         p.drawLine(11, 9, 14, 12)
         p.drawLine(9, 16, 18, 16)
+    elif kind == "settings":
+        for y, x in ((5, 7), (10, 13), (15, 8)):
+            p.drawLine(2, y, x - 2, y)
+            p.drawLine(x + 2, y, 18, y)
+            p.drawEllipse(QRectF(x - 2, y - 2, 4, 4))
+    elif kind == "locate":
+        p.drawEllipse(QRectF(4, 4, 12, 12))
+        p.drawEllipse(QRectF(9, 9, 2, 2))
+        for a, b in ((2, 5), (15, 18)):
+            p.drawLine(a, 10, b, 10)
+            p.drawLine(10, a, 10, b)
     elif kind == "eye":
         p.drawArc(QRectF(1, 5, 18, 17), 20 * 16, 140 * 16)
         p.drawArc(QRectF(1, -2, 18, 17), 200 * 16, 140 * 16)
@@ -107,7 +118,7 @@ class Segments(QWidget):
             else:
                 bg = "#FFFAF2"
                 selected = "background:#FFD8B6;border-color:#C69065;"
-                side = ("left", "", "right")[i]
+                side = "left" if i == 0 else "right" if i == len(names) - 1 else ""
                 corners = "border-radius:0;"
                 if side:
                     corners += f"border-top-{side}-radius:9px;border-bottom-{side}-radius:9px;"

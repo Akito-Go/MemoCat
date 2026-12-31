@@ -23,7 +23,7 @@ pip install PyQt5
 python widget.py
 ```
 
-等价入口是 `PYTHONPATH=src python -m memocat`。首次启动时小猫出现在屏幕右下角，之后恢复上次拖动的位置，`widget.log` 里有 `cat shown` 和 `started via PyQt5`。已经有一只猫时，第二次启动会马上退出，这是预期行为。
+等价入口是 `PYTHONPATH=src python -m memocat`。首次启动时小猫出现在屏幕右下角，之后恢复上次拖动的位置，`widget.log` 里有 `cat shown` 和 `started via PyQt5`。重复启动时，第二个进程通知已有实例显示小猫后退出。传入 `--web` 时只请求开启网页。
 
 改完界面后用源码启动看，不要先打包。打包只在要交出 `dist/` 里的安装包时做。
 
@@ -39,7 +39,7 @@ python widget.py
 | 编辑器 | 双击、右键、托盘和面板的「打开编辑器」共用 `editor.py` 的 `open_editor()`。 |
 | 角标 | `pet.py` 统计全部未完成事项，超过 99 条显示 `99+`。紧急或到期待办触发红色角标。 |
 
-位置和面板的「隐藏完成」偏好由 `QSettings("MemoCat", "widget")` 保存，备忘内容由 `store.py` 管理。
+`settings.py` 提供猫头大小、安静模式和找回小猫。大小、安静模式、位置和面板的「隐藏完成」偏好由 `QSettings("MemoCat", "widget")` 保存，备忘内容由 `store.py` 管理。
 
 ## 3. 谁保存备忘
 

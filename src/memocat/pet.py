@@ -28,6 +28,8 @@ class BallWidget(QWidget):
         super().__init__()
         self.panel = panel
         self.visibility_action = None
+        self.settings_action = None
+        self.quiet = False
         self._attention = False
         # 桌面宠物标准窗口组合：无边框 + 置顶 + 不进任务栏 + 真透明
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
@@ -142,11 +144,22 @@ class BallWidget(QWidget):
             self._anim.stop()
         self.update()
 
+    def set_quiet(self, quiet):
+        self.quiet = quiet
+        if quiet and not self._reminder:
+            self._message_timer.stop()
+            self._clear_message()
+
+    def set_size_percent(self, percent):
+        self.panel.hide()
+        self.setFixedSize(round(CAT_W * percent / 100), round(CAT_H * percent / 100))
+        self.update()
+
     def show_message(self, text, *, reminder=False):
         if reminder:
             self._click_timer.stop()
             self._finish_interaction(interrupted=True)
-        elif self._reminder:
+        elif self._reminder or self.quiet:
             return
         self._reminder = reminder
         self._msg = text
@@ -372,7 +385,7 @@ class BallWidget(QWidget):
         drop.cubicTo(3, -1, 1, -3, 0, -5)
         for side, edge in ((-1, x), (1, x + width)):
             p.save()
-            cx = max(4, min(self.width() - 4, edge + side * 6))
+            cx = max(4, min(CAT_W - 4, edge + side * 6))
             p.translate(cx, y + height * .46 - lift)
             p.rotate(side * 24)
             p.setPen(QPen(QColor("#388BAF"), .8))
@@ -393,7 +406,11 @@ class BallWidget(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        w, h = self.width(), self.height()
+        # 所有道具、角标和气泡共享原始坐标系，按实际显示分辨率渲染猫头。
+        w, h = CAT_W, CAT_H
+        zoom = min(self.width() / w, self.height() / h)
+        p.translate((self.width() - w * zoom) / 2, (self.height() - h * zoom) / 2)
+        p.scale(zoom, zoom)
         t = self._t
 
         if self._head_mode and not self._head_pix.isNull():
@@ -413,7 +430,7 @@ class BallWidget(QWidget):
                 p.rotate(angle)
                 p.translate(-center)
             pm = expression(frac or 0., self._interaction in ("pet", "eat"),
-                            round(fw * self.devicePixelRatioF()))
+                            round(fw * zoom * self.devicePixelRatioF()))
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.drawPixmap(QRectF(ox, oy, fw, fh), pm, QRectF(pm.rect()))
             p.restore()
@@ -639,6 +656,8 @@ class BallWidget(QWidget):
         menu.addAction(menu_icon("food"), "喂它吃饭", self._feed)
         menu.addAction(menu_icon("yarn"), "玩毛线球", self._play_yarn)
         menu.addSeparator()
+        if self.settings_action is not None:
+            menu.addAction(self.settings_action)
         if self.visibility_action is not None and self.visibility_action.isEnabled():
             menu.addAction(self.visibility_action)
         menu.addAction(menu_icon("exit"), "退出猫咪备忘录", QApplication.instance().quit)
