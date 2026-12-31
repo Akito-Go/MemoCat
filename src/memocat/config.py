@@ -49,3 +49,14 @@ PANEL_W, PANEL_H = 352, 440
 NOTE_PAD = 14
 U_NAMES = ["紧急", "重要", "一般", "可延后"]
 U_COLORS = ["#dc2626", "#ea580c", "#0f766e", "#6b7280"]
+
+
+def asset_path(name):
+    """定位打包内 / 源码目录下的资源文件。"""
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        cand = os.path.join(bundle, "memocat", "assets", name)
+        if os.path.exists(cand):
+            return cand
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "assets", name)

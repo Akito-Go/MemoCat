@@ -9,7 +9,7 @@ python widget.py 或 猫咪备忘录.app / .exe
   ↓
 单实例守卫（本机套接字 MemoCatWidget）
   ↓
-本地 HTTP（127.0.0.1:18765 起）+ 桌面小猫
+桌面小猫（--web 可选启用本地 HTTP）
   ↓
 悬停看面板，双击开原生编辑器
   ↓
@@ -57,7 +57,7 @@ src/memocat/editor.py
 
 `src/memocat/store.py` 读写 `memos.json`。写入先落 `memos.json.tmp`，再替换原文件。只有首次运行且没有备份痕迹时才初始化空列表。文件损坏、无法访问或主文件缺失但已有备份时，阻止保存并提示检查原件。
 
-双击打开的是进程里的 Qt 窗口，不再调用浏览器。本地 HTTP 仍会启动，用来提供 `assets/web/index.html` 和 `/api/memos`。四个端口从 `18765` 试到 `18768`，必须独占绑定。Windows 上如果打开地址复用，两个程序会抢同一个端口。四个端口都失败时，仅停用本轮 HTTP 服务。桌面小猫、原生编辑器与提醒继续运行。
+双击打开的是进程里的 Qt 窗口，不再调用浏览器。仅指定 `--web` 时启动本地 HTTP，用来提供 `assets/web/index.html` 和 `/api/memos`。四个端口从 `18765` 试到 `18768`，必须独占绑定。Windows 上如果打开地址复用，两个程序会抢同一个端口。四个端口都失败时，仅停用本轮 HTTP 服务。桌面小猫、原生编辑器与提醒继续运行。
 
 提醒由应用启动时的 `ReminderService` 负责，启动时补查一次，之后每 30 秒检查一次。读入 ISO 8601 和毫秒时间戳时统一按毫秒处理，单纯读取不改写文件。桌面与网页共用存档锁，网页携带读取时的 ETag 保存，过期时返回 412。
 
@@ -94,7 +94,7 @@ python scripts/render_previews.py
 
 当前默认使用 `src/memocat/assets/head_calico.png`。图标使用静态坐姿，源码访问 `FRAMES` 或渲染全身动作时才载入 `art/animations.py`。Windows 和 Mac 桌面构建均排除该模块，保留像素猫头回退。将来恢复全身模式时同时移除两个构建脚本中的对应排除项。
 
-`scripts/launch_cat.vbs` 和 `scripts/watchdog.vbs` 是带 BOM 的 UTF-16 LE。用普通 UTF-8 保存会让 Windows 脚本宿主直接报错。
+`scripts/launch_cat.vbs` 是带 BOM 的 UTF-16 LE。用普通 UTF-8 保存会让 Windows 脚本宿主直接报错。
 
 ## 6. 怎样打包
 

@@ -8,9 +8,10 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QPoint, QEvent
+from PyQt5.QtGui import QMouseEvent
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QPushButton
 
 import widget
 from memocat import editor, panel, store
@@ -67,6 +68,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
     def test_edit_pin_reopen(self):
         self.cat.show()
         QTest.mouseClick(self.cat, Qt.LeftButton)
+        QTest.qWait(self.app.doubleClickInterval() + 60)
         self.assertTrue(self.cat._msg)
         QTest.mouseDClick(self.cat, Qt.LeftButton)
         window = editor.EditorWindow.instance()
@@ -76,10 +78,10 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         def fill():
             dialog = self.app.activeModalWidget()
             dialog.e_title.setText("核对库存")
-            dialog.accept()
+            QTest.mouseClick(dialog.findChild(QPushButton, "primary"), Qt.LeftButton)
 
         QTimer.singleShot(0, fill)
-        window._add()
+        QTest.mouseClick(window.findChild(QPushButton, "primary"), Qt.LeftButton)
         window.close()
         editor.open_editor()
         item = store.read_doc()["items"][0]
@@ -179,3 +181,109 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.assertEqual(saved["title"], "修改后")
         self.assertTrue(saved["notified"])
         self.assertEqual(store.due_reminders(1700000000000), [])
+
+    def test_double_click_cancels_both_releases(self):
+        self.cat.show()
+        with patch("memocat.pet.open_editor") as opened:
+            QTest.mouseClick(self.cat, Qt.LeftButton)
+            QTest.mouseDClick(self.cat, Qt.LeftButton)
+            QTest.mouseRelease(self.cat, Qt.LeftButton)
+            QTest.qWait(self.app.doubleClickInterval() + 60)
+            opened.assert_called_once()
+            self.assertFalse(self.cat._msg)
+
+    def test_drag_drops_outside_head_and_release(self):
+        self.cat.show()
+        self.cat._blink_timer.stop()
+        center = self.cat.rect().center()
+        initial = self.cat.pos()
+        QTest.mousePress(self.cat, Qt.LeftButton, pos=center)
+        delta = QPoint(30, 30)
+        event = QMouseEvent(QEvent.MouseMove, center + delta,
+                            self.cat.mapToGlobal(center + delta), Qt.NoButton,
+                            Qt.LeftButton, Qt.NoModifier)
+        self.app.sendEvent(self.cat, event)
+        self.assertEqual(self.cat.pos(), initial + delta)
+        self.assertTrue(self.cat.dragging)
+        image = self.cat.grab().toImage()
+        blue = [x / image.devicePixelRatio() for x in range(image.width())
+                for y in range(image.height())
+                if image.pixelColor(x, y).blue() - image.pixelColor(x, y).red() > 60]
+        self.assertTrue(any(x < 28 for x in blue))
+        self.assertTrue(any(x > 84 for x in blue))
+        self.assertFalse(any(28 <= x < 84 for x in blue))
+        QTest.mouseRelease(self.cat, Qt.LeftButton)
+        self.assertFalse(self.cat.dragging)
+        self.assertFalse(self.cat._click_timer.isActive())
+
+    def test_head_actions_leave_body_timer_idle(self):
+        for action, text in ((self.cat._feed, "开饭啦！"), (self.cat._play_yarn, "毛线球！")):
+            action()
+            self.assertEqual(self.cat._msg, text)
+            self.assertFalse(self.cat._act_timer.isActive())
+        self.cat._head_mode = False
+        self.cat._feed()
+        self.assertEqual(self.cat.state, "eat")
+        self.assertTrue(self.cat._act_timer.isActive())
+        self.cat._play_yarn()
+        self.assertEqual(self.cat.state, "yarn")
+
+    def test_panel_refresh_at_deadline_and_after_error(self):
+        store.write_doc({"items": [{"id": "x", "title": "核对", "remindAt": 200000}]})
+        with patch("memocat.panel.time.time", return_value=100):
+            self.panel.refresh()
+            first = self.panel.list_lay.itemAt(0).widget()
+            self.panel.refresh()
+            self.assertIs(first, self.panel.list_lay.itemAt(0).widget())
+        with patch("memocat.panel.time.time", return_value=201):
+            self.panel.refresh()
+            self.assertIsNot(first, self.panel.list_lay.itemAt(0).widget())
+            with patch.object(panel, "read_doc", side_effect=store.DataError("读取失败")):
+                self.panel.refresh()
+                self.assertEqual(self.panel.count_lbl.text(), "读取失败")
+            self.panel.refresh()
+            self.assertEqual(self.panel.count_lbl.text(), "1 条待办")
+
+    def test_panel_fits_content_and_stays_on_screen(self):
+        screen = self.app.primaryScreen().availableGeometry()
+        self.cat.move(screen.bottomRight() - self.cat.rect().bottomRight())
+        self.panel._hide_done = False
+        self.panel.popup_at(self.cat)
+        self.app.processEvents()
+        empty = self.panel.height()
+        rows = [{"id": str(i), "title": "核对项目时间", "done": i > 0} for i in range(32)]
+        store.write_doc({"items": rows[:3]})
+        self.panel.refresh()
+        self.app.processEvents()
+        short = self.panel.height()
+        self.assertGreater(short, empty)
+        rows[0]["title"] *= 8
+        store.write_doc({"items": rows[:3]})
+        self.panel.refresh()
+        self.app.processEvents()
+        self.assertGreater(self.panel.height(), short)
+        self.assertEqual(self.panel.scroll.verticalScrollBar().maximum(), 0)
+        store.write_doc({"items": rows})
+        self.panel.refresh()
+        self.app.processEvents()
+        self.assertGreater(self.panel.scroll.verticalScrollBar().maximum(), 0)
+        self.assertLessEqual(self.panel.height(), panel.PANEL_H + 2 * panel.NOTE_PAD)
+        self.assertTrue(screen.contains(self.panel.geometry()))
+        self.panel._hide_done = True
+        self.panel.refresh()
+        self.app.processEvents()
+        self.assertEqual(self.panel.scroll.verticalScrollBar().maximum(), 0)
+        self.cat.move(screen.topLeft())
+        self.panel.popup_at(self.cat)
+        self.assertTrue(screen.contains(self.panel.geometry()))
+        self.assertGreater(self.panel.y(), self.cat.y())
+
+    def test_message_ink_has_horizontal_padding(self):
+        for text in ("小猫陪你看备忘录~", "开饭啦！", "毛线球！", "123 条备忘到期"):
+            self.cat.show_message(text)
+            image = self.cat.grab().toImage()
+            ratio = image.devicePixelRatio()
+            ink = [x for x in range(image.width()) for y in range(int(19 * ratio))
+                   if image.pixelColor(x, y).alpha() > 200 and image.pixelColor(x, y).red() < 150]
+            self.assertGreater(min(ink), 2 * ratio)
+            self.assertLess(max(ink), image.width() - 2 * ratio)

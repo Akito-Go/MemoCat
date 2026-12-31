@@ -6,13 +6,14 @@ import time
 import traceback
 
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont
-from PyQt5.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PyQt5.QtNetwork import QLocalSocket, QLocalServer
+from PyQt5.QtWidgets import QApplication, QSystemTrayIcon
 
 from .config import HOST, PORT_CANDS, CAT_W, CAT_H
 from .editor import EditorWindow, open_editor, make_icon
 from .panel import PanelWidget
 from .pet import BallWidget
+from .style import action_menu, menu_icon
 from .server import Handler, _Server
 from .store import DataError, due_reminders, log
 
@@ -75,16 +76,70 @@ def start_server():
     return srv
 
 
+def instance_guard(web, enable_web):
+    """仅接收同用户本地实例的 --web 请求，普通重复启动直接退出。"""
+    name = "MemoCatWidget"
+    client = QLocalSocket()
+    client.connectToServer(name)
+    if client.waitForConnected(300):
+        if web:
+            client.write(b"web\n")
+            client.flush()
+            if client.bytesToWrite():
+                client.waitForBytesWritten(500)
+        client.disconnectFromServer()
+        return None
+
+    guard = QLocalServer()
+    guard.setSocketOptions(QLocalServer.UserAccessOption)
+    if client.error() == QLocalSocket.ConnectionRefusedError:
+        QLocalServer.removeServer(name)
+    if not guard.listen(name):
+        log("single instance: " + guard.errorString())
+        return None
+
+    def accept():
+        peer = guard.nextPendingConnection()
+        peer.setReadBufferSize(4)
+
+        def receive():
+            if peer.bytesAvailable() >= 4:
+                command = peer.read(4)
+                peer.abort()
+                if command == b"web\n":
+                    enable_web()
+
+        peer.disconnected.connect(peer.deleteLater)
+        peer.readyRead.connect(receive)
+        timeout = QTimer(peer)
+        timeout.setSingleShot(True)
+        timeout.timeout.connect(peer.abort)
+        timeout.start(1000)
+        receive()
+
+    guard.newConnection.connect(accept)
+    return guard
+
+
 def main():
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     app.setApplicationName("猫咪备忘录")
     app.setQuitOnLastWindowClosed(False)
-    f = QFont("Microsoft YaHei UI", 10)
-    app.setFont(f)
+    srv = None
 
-    srv = start_server()
+    def enable_web():
+        nonlocal srv
+        if srv is None:
+            srv = start_server()
+
+    web = "--web" in sys.argv[1:]
+    guard = instance_guard(web, enable_web)
+    if guard is None:
+        return
+    if web:
+        enable_web()
     panel = PanelWidget()
     cat = BallWidget(panel)
     screen = app.primaryScreen().availableGeometry()
@@ -95,42 +150,28 @@ def main():
 
     icon = make_icon()
     tray = QSystemTrayIcon(icon)
-    tm = QMenu()
-    a_open = tm.addAction("打开编辑器")
+    tm = action_menu()
+    a_open = tm.addAction(menu_icon("book"), "打开编辑器")
     a_open.triggered.connect(open_editor)
     tm.addSeparator()
-    a_quit = tm.addAction("退出 MemoCat")
+    a_quit = tm.addAction(menu_icon("exit"), "退出 MemoCat")
     a_quit.triggered.connect(app.quit)
     tray.setContextMenu(tm)
     tray.setToolTip("猫咪备忘录 · 悬停小猫浏览")
     tray.show()
-    tray.showMessage("小猫已就位喵～", "悬停小猫浏览备忘录 · 双击打开编辑器 · 摸摸它试试",
-                     QSystemTrayIcon.Information, 3000)
-
     reminders = ReminderService(tray, cat)
     QTimer.singleShot(0, reminders.check)
     log("started via PyQt5")
     try:
         sys.exit(app.exec_())
     finally:
+        guard.close()
         if srv is not None:
             srv.shutdown()
             srv.server_close()
 
 
 def run():
-    """单实例守卫后启动。已有小猫在跑时直接退出。"""
-    global _guard
-    from PyQt5.QtNetwork import QLocalSocket, QLocalServer
-    _sock = QLocalSocket()
-    _sock.connectToServer("MemoCatWidget")
-    if _sock.waitForConnected(300):
-        _sock.abort()
-        sys.exit(0)
-    _sock.abort()
-    QLocalServer.removeServer("MemoCatWidget")
-    _guard = QLocalServer()
-    _guard.listen("MemoCatWidget")
     # PyQt5 对事件处理函数中的未捕获异常默认执行 qFatal（进程直接中止）。
     # 覆盖 excepthook：只记日志，不让整个小猫崩掉。
     def _excepthook(tp, val, tb):

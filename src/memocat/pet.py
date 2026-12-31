@@ -1,32 +1,20 @@
 # -*- coding: utf-8 -*-
 """桌面宠物小猫：动画调度、绘制、拖拽与右键菜单。"""
 import math
-import os
 import random
-import sys
 import time
 
 from PyQt5.QtCore import Qt, QTimer, QPoint, QPointF, QRectF
-from PyQt5.QtGui import QColor, QPainter, QFont, QPen, QPixmap
-from PyQt5.QtWidgets import QApplication, QWidget, QMenu
+from PyQt5.QtGui import QColor, QPainter, QFont, QPen, QPixmap, QPainterPath
+from PyQt5.QtWidgets import QApplication, QWidget
 
-from .art import ACTS, CW, CH, _PX, PALETTE, _frames
+from .art import ACTS, CW, CH, _PX, _frames
 from .art.cute_head import _CUTE_HEAD
-from .config import CAT_W, CAT_H
+from .config import CAT_W, CAT_H, asset_path
 from .draw import draw_pixels
 from .editor import open_editor
+from .style import action_menu, menu_icon
 from .store import DataError, read_doc
-
-
-def _asset_path(name):
-    """定位打包内 / 源码目录下的资源文件。"""
-    bundle = getattr(sys, "_MEIPASS", None)
-    if bundle:
-        cand = os.path.join(bundle, "memocat", "assets", name)
-        if os.path.exists(cand):
-            return cand
-    here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(here, "assets", name)
 
 
 class BallWidget(QWidget):
@@ -47,8 +35,11 @@ class BallWidget(QWidget):
         self._drag_off = QPoint()
         self._press = QPoint()
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("喵～ 悬停浏览备忘录 · 双击打开编辑器 · "
-                        "右键喂食/玩毛线球 · 可拖拽")
+        self._click_timer = QTimer(self)
+        self._click_timer.setSingleShot(True)
+        self._click_timer.setTimerType(Qt.PreciseTimer)
+        self._click_timer.timeout.connect(lambda: self.show_message("小猫陪你看备忘录~"))
+        self._double_click = False
 
         # ---- 宠物状态
         self.state = "sit"          # sit / sleep
@@ -64,7 +55,7 @@ class BallWidget(QWidget):
         for _i, _f in enumerate(self._head_frames()):
             _frames["head_%d" % _i] = _f
         # 大头模式贴图：平滑卡通猫头（替代像素帧）
-        self._head_pix = QPixmap(_asset_path("head_calico.png"))
+        self._head_pix = QPixmap(asset_path("head_calico.png"))
         # 大头模式眨眼：眼区坐标（按贴图实测硬编码）+ 眼皮色 + 眨眼时间轴
         self._head_eyes = [(0.09, 0.295, 0.455, 0.843), (0.54, 0.295, 0.908, 0.843)]
         self._head_lid = self._sample_lid_color()
@@ -151,6 +142,9 @@ class BallWidget(QWidget):
 
     def _play_yarn(self):
         """立刻玩毛线球（右键菜单触发）——重置调度定时器，保证这段演完整"""
+        if self._head_mode:
+            self.show_message("毛线球！")
+            return
         self._last_active = time.time()            # 顺手把它从打盹里叫醒
         nxt = self._start_yarn()
         self.update()
@@ -158,6 +152,9 @@ class BallWidget(QWidget):
 
     def _feed(self):
         """立刻喂它一顿（右键菜单触发）——重置调度定时器，保证这顿饭演完整"""
+        if self._head_mode:
+            self.show_message("开饭啦！")
+            return
         self._last_active = time.time()            # 顺手把它从打盹里叫醒
         nxt = self._start_eat()
         self.update()
@@ -324,6 +321,36 @@ class BallWidget(QWidget):
             fps = count / 5.04
         return f"{name}_{int(elapsed * fps) % count}", False
 
+    def _draw_drag(self, p, x, y, width, height):
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        lift = 2.5 * math.sin(self._t)
+        drop = QPainterPath()
+        drop.moveTo(0, -5)
+        drop.cubicTo(-1, -3, -3, -1, -3, 1)
+        drop.cubicTo(-3, 5, 3, 5, 3, 1)
+        drop.cubicTo(3, -1, 1, -3, 0, -5)
+        for side, edge in ((-1, x), (1, x + width)):
+            p.save()
+            cx = max(4, min(self.width() - 4, edge + side * 6))
+            p.translate(cx, y + height * .46 - lift)
+            p.rotate(side * 24)
+            p.setPen(QPen(QColor("#388BAF"), .8))
+            p.setBrush(QColor("#89DAF7"))
+            p.drawPath(drop)
+            p.setPen(Qt.NoPen)
+            p.setBrush(Qt.white)
+            p.drawEllipse(QPointF(-1, .5), .8, 1.2)
+            p.restore()
+        if not self._msg:
+            p.setPen(QPen(QColor("#DC4840"), 2.3, Qt.SolidLine, Qt.RoundCap))
+            top = max(2, y - 12 - lift * .5)
+            for side in (-1, 1):
+                cx = x + width / 2 + side * 2.5
+                p.drawLine(QPointF(cx + side, top), QPointF(cx, top + 5))
+                p.drawPoint(QPointF(cx, top + 8.5))
+        p.restore()
+
     def paintEvent(self, event):
         p = QPainter(self)
         w, h = self.width(), self.height()
@@ -382,22 +409,14 @@ class BallWidget(QWidget):
 
             draw_pixels(p, frame, int(ox), int(oy), flip)
 
-        # ---- 挣扎特效：汗滴 + 头顶感叹号
         if self.dragging:
-            rise = (t * 14) % 10
-            p.setPen(Qt.NoPen)
-            # 两滴汗从头两侧飞出
-            for sx, base in ((6, 30), (fw + 12, 24)):
-                yy = int(oy + base - rise)
-                p.setBrush(PALETTE["S"])
-                p.drawRect(int(sx), yy, 4, 6)
-                p.drawRect(int(sx) + 1, yy - 3, 2, 3)
-            p.setPen(QColor("#e05252"))
-            f = QFont()
-            f.setBold(True)
-            f.setPixelSize(15)
-            p.setFont(f)
-            p.drawText(QRectF(0, 0, w, 14), Qt.AlignCenter, "!!")
+            # 像素回退帧自带透明边距，特效以可见猫头为准。
+            if self._head_mode and self._head_pix.isNull():
+                ox += fw * .19
+                oy += fh * .19
+                fw *= .62
+                fh *= .62
+            self._draw_drag(p, ox, oy, fw, fh)
 
         # ---- 闲逛特效：向左飘灰色音符 / 向右飘粉色小花（随行走闪动）
         if self._stroll_dir:
@@ -443,16 +462,25 @@ class BallWidget(QWidget):
         # ---- 头顶气泡（喂食/玩毛线球等事件的短暂提示）
         if self._msg and time.time() < self._msg_until:
             p.setRenderHint(QPainter.Antialiasing)
-            # 猫的耳朵现在顶到画布第 0 行，文字直接压上去会糊在耳尖上 —— 加个气泡底
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 253, 246, 232))
-            p.drawRoundedRect(QRectF(0, 0, w - 21, 15), 7, 7)
-            p.setPen(QColor("#6b5d4a"))
+            # 角标位于猫耳旁，正常猫头上方可用整行宽度。
+            limit = w if self._head_mode and not self._head_pix.isNull() else w - 22
             f = QFont()
             f.setBold(True)
             f.setPixelSize(12)
             p.setFont(f)
-            p.drawText(QRectF(0, 0, w - 22, 15), Qt.AlignCenter, self._msg)
+            text_width = p.fontMetrics().horizontalAdvance(self._msg)
+            scale = min(1.0, (limit - 10) / max(1, text_width))
+            width = text_width * scale + 10
+            height = p.fontMetrics().height() + 4
+            p.save()
+            p.translate(limit / 2, height / 2)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#FFFCF7"))
+            p.drawRoundedRect(QRectF(-width / 2, -height / 2, width, height), 8, 8)
+            p.setPen(QColor("#51463C"))
+            p.scale(scale, scale)
+            p.drawText(QRectF(-width / (2 * scale), -height / 2, width / scale, height), Qt.AlignCenter, self._msg)
+            p.restore()
         elif self._msg:
             self._msg = ""
 
@@ -493,6 +521,7 @@ class BallWidget(QWidget):
     def mousePressEvent(self, event):
         self._wake()
         if event.button() == Qt.LeftButton:
+            self._double_click = False
             self.dragging = False
             self._drag_off = event.globalPos() - self.pos()
             self._press = event.globalPos()
@@ -500,6 +529,7 @@ class BallWidget(QWidget):
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.LeftButton:
             if not self.dragging and (event.globalPos() - self._press).manhattanLength() > 6:
+                self._click_timer.stop()
                 self.dragging = True
                 self._anim.start(33)
                 self.panel.hide()
@@ -515,9 +545,11 @@ class BallWidget(QWidget):
         self.dragging = False
         if was_drag:
             self.update()
+        if event.button() == Qt.LeftButton and self._double_click:
+            self._double_click = False
+            return
         if not was_drag and event.button() == Qt.LeftButton and self._head_mode:
-            self.show_message("小猫陪你看备忘录~")
-            self.update()
+            self._click_timer.start(QApplication.doubleClickInterval())
             return
         if not was_drag and event.button() == Qt.LeftButton:
             # 单击三态：未闲逛 -> 开始；走动中 -> 暂停（回坐姿做随机动作）；
@@ -539,20 +571,21 @@ class BallWidget(QWidget):
                 self._msg = "先歇会儿~"
                 self._msg_until = time.time() + 1.5
                 self.update()
+
     def mouseDoubleClickEvent(self, event):
-        open_editor()
+        if event.button() == Qt.LeftButton:
+            self._click_timer.stop()
+            self._double_click = True
+            self._press = event.globalPos()
+            self._drag_off = event.globalPos() - self.pos()
+            open_editor()
 
     def contextMenuEvent(self, event):
-        m = QMenu()
-        act_open = m.addAction("打开编辑器")
-        act_open.triggered.connect(open_editor)
-        m.addSeparator()
-        act_feed = m.addAction("喂它吃饭")
-        act_feed.triggered.connect(self._feed)
-        act_yarn = m.addAction("玩毛线球")
-        act_yarn.triggered.connect(self._play_yarn)
-        m.addSeparator()
-        act_quit = m.addAction("退出 MemoCat")
-        act_quit.triggered.connect(QApplication.instance().quit)
-        m.exec_(event.globalPos())
-
+        menu = action_menu()
+        menu.addAction(menu_icon("book"), "打开编辑器", open_editor)
+        menu.addSeparator()
+        menu.addAction(menu_icon("food"), "喂它吃饭", self._feed)
+        menu.addAction(menu_icon("yarn"), "玩毛线球", self._play_yarn)
+        menu.addSeparator()
+        menu.addAction(menu_icon("exit"), "退出 MemoCat", QApplication.instance().quit)
+        menu.exec_(event.globalPos())

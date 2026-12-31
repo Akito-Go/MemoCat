@@ -31,7 +31,7 @@ python widget.py
 
 猫头角标统计全部未完成事项。应用启动时检查错过的提醒，之后每 30 秒检查一次，无需打开编辑器。多条同时到期会合并提示，点击系统通知可查看未完成事项。系统通知是否展示取决于系统权限。
 
-桌面服务的四个候选端口都被占用时，网页暂时不可用，桌面功能正常。网页如提示内容已在其他窗口更新，请先保留未保存的输入，再刷新页面。
+如需网页编辑器，运行 `python widget.py --web` 或 `PYTHONPATH=src python -m memocat --web`。Mac 安装后可用 `open -n "/Applications/猫咪备忘录.app" --args --web`。已有新版小猫时会交给它开启网页，退出后恢复默认关闭。地址见 `widget.log`，从 `http://127.0.0.1:18765` 起顺延。四个候选端口都被占用时，网页暂时不可用，桌面功能正常。网页如提示内容已在其他窗口更新，请先保留未保存的输入，再刷新页面。
 
 ## 数据
 
@@ -59,7 +59,7 @@ python scripts/build_exe.py
 python scripts/install.py
 ```
 
-`scripts/build_exe.py` 生成 `dist/猫咪备忘录.exe`。`scripts/install.py` 把它装到 `%LOCALAPPDATA%\MemoCat`，并创建桌面快捷方式和开机自启。`scripts/launch_cat.vbs` 启动的是 Python 源码及其守护程序，数据位置与安装版不同。
+`scripts/build_exe.py` 生成 `dist/猫咪备忘录.exe`。`scripts/install.py` 把它装到 `%LOCALAPPDATA%\MemoCat`，并创建桌面快捷方式和开机自启。`scripts/launch_cat.vbs` 启动的是 Python 源码，数据位置与安装版不同。
 
 macOS：
 

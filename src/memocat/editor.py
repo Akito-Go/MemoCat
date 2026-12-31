@@ -4,17 +4,18 @@ import time
 import traceback
 from functools import wraps
 
-from PyQt5.QtCore import Qt, QRectF
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPainter, QIcon, QPixmap
 from PyQt5.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea, QFrame,
-    QPushButton, QDialog, QComboBox, QLineEdit, QTextEdit,
-    QDateTimeEdit, QCheckBox, QMessageBox, QInputDialog, QGridLayout,
+    QPushButton, QDialog, QLineEdit, QTextEdit,
+    QCheckBox, QMessageBox, QInputDialog, QGridLayout,
 )
 
 from .art import FRAME_SIT
-from .config import U_NAMES, U_COLORS
+from .config import U_NAMES, U_COLORS, asset_path
 from .draw import draw_pixels
+from .style import EDITOR_STYLE, ChoiceBox, ReminderEdit
 from .store import DataError, lock, find_item, log, pin_key, read_doc, toggle_pin, write_doc
 
 
@@ -65,19 +66,13 @@ class ItemDialog(QDialog):
         self.edit_item = edit_item
         it = edit_item or {}
         self.setWindowTitle("编辑备忘" if edit_item else "新建备忘")
-        self.setFixedWidth(420)
-        self.setStyleSheet(
-            "QDialog{background:#F0E4C8;}"
-            "QLabel{color:#5D4037;font-size:12.5px;background:transparent;}"
-            "QLineEdit,QTextEdit,QComboBox,QDateTimeEdit{background:#F3E8D2;"
-            "border:1px solid #E5E4DC;border-radius:8px;padding:5px 8px;"
-            "color:#2D2C28;font-size:13px;}"
-            "QPushButton{background:#E8853A;color:#fff;border:none;"
-            "border-radius:8px;padding:7px 18px;font-size:13px;font-weight:bold;}"
-            "QPushButton:hover{background:#D6742C;}"
-            "QCheckBox{color:#5C5344;font-size:12.5px;}")
+        self.setFixedWidth(466)
+        self.setStyleSheet(EDITOR_STYLE)
         g = QGridLayout(self)
-        g.setVerticalSpacing(9)
+        g.setContentsMargins(24, 22, 24, 20)
+        g.setHorizontalSpacing(18)
+        g.setVerticalSpacing(14)
+        g.setColumnStretch(1, 1)
 
         g.addWidget(QLabel("标题"), 0, 0)
         self.e_title = QLineEdit(str(it.get("title", "")))
@@ -87,33 +82,29 @@ class ItemDialog(QDialog):
         g.addWidget(QLabel("分类"), 1, 0)
         hcat = QHBoxLayout()
         hcat.setSpacing(6)
-        self.e_cat = QComboBox()
+        self.e_cat = ChoiceBox()
         self.e_cat.addItems(cats)
         if it.get("cat"):
             self.e_cat.setCurrentText(str(it.get("cat")))
         hcat.addWidget(self.e_cat, 1)
         b_newcat = QPushButton("新建分类")
-        b_newcat.setFixedHeight(30)
-        b_newcat.setStyleSheet("background:#7A96B8;padding:0 10px;font-size:12px;")
+        b_newcat.setAutoDefault(False)
         b_newcat.clicked.connect(self._new_cat)
         hcat.addWidget(b_newcat)
         g.addLayout(hcat, 1, 1)
 
         g.addWidget(QLabel("重要度"), 2, 0)
-        self.e_u = QComboBox()
+        self.e_u = ChoiceBox()
         for i, nm in enumerate(U_NAMES):
             self.e_u.addItem(nm, i)
         self.e_u.setCurrentIndex(min(max(int(it.get("urgency", 3)), 0), 3))
         g.addWidget(self.e_u, 2, 1)
 
-        g.addWidget(QLabel("提醒"), 3, 0)
-        hrm = QHBoxLayout()
-        hrm.setSpacing(6)
         self.e_rm_on = QCheckBox("提醒我")
         ra = it.get("remindAt")
         self.e_rm_on.setChecked(ra is not None)
-        hrm.addWidget(self.e_rm_on)
-        self.e_rm = QDateTimeEdit()
+        g.addWidget(self.e_rm_on, 3, 0)
+        self.e_rm = ReminderEdit()
         self.e_rm.setCalendarPopup(True)
         self.e_rm.setDisplayFormat("yyyy/MM/dd HH:mm")
         if ra is not None:
@@ -124,20 +115,24 @@ class ItemDialog(QDialog):
             self.e_rm.setDateTime(QDateTime(QDate.currentDate().addDays(1), QTime(9, 0)))
         self.e_rm.setEnabled(ra is not None)
         self.e_rm_on.toggled.connect(self.e_rm.setEnabled)
-        hrm.addWidget(self.e_rm, 1)
-        g.addLayout(hrm, 3, 1)
+        g.addWidget(self.e_rm, 3, 1)
 
-        g.addWidget(QLabel("备注"), 4, 0)
+        g.addWidget(QLabel("备注"), 4, 0, Qt.AlignTop)
         self.e_note = QTextEdit(str(it.get("note", "")))
-        self.e_note.setFixedHeight(72)
+        self.e_note.setFixedHeight(110)
         g.addWidget(self.e_note, 4, 1)
 
         hbtn = QHBoxLayout()
+        hbtn.setSpacing(10)
         hbtn.addStretch(1)
         b_cancel = QPushButton("取消")
-        b_cancel.setStyleSheet("background:#B9B4A8;")
+        b_cancel.setAutoDefault(False)
+        b_cancel.setMinimumWidth(72)
         b_cancel.clicked.connect(self.reject)
         b_ok = QPushButton("保存")
+        b_ok.setObjectName("primary")
+        b_ok.setDefault(True)
+        b_ok.setMinimumWidth(72)
         b_ok.clicked.connect(self.accept)
         hbtn.addWidget(b_cancel)
         hbtn.addWidget(b_ok)
@@ -192,52 +187,52 @@ class EditorWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setAttribute(Qt.WA_StyledBackground, True)
-        from PyQt5.QtGui import QPalette
-        pal = self.palette()
-        pal.setColor(QPalette.Window, QColor("#D9C49A"))
-        pal.setColor(QPalette.Base, QColor("#F3E8D2"))
-        self.setPalette(pal)
+        self.setObjectName("editor")
         self.setWindowTitle("猫咪备忘录")
         self.setWindowIcon(make_icon())
         self.resize(760, 620)
-        self.setStyleSheet(
-            "QWidget{background:#D9C49A;font-family:'Microsoft YaHei';}"
-            "QLabel{color:#5C5344;background:transparent;}"
-            "QPushButton{border:none;border-radius:7px;padding:4px 10px;"
-            "color:#fff;font-size:11.5px;}"
-            "QComboBox{background:#F3E8D2;border:1px solid #D6BE96;border-radius:7px;"
-            "padding:3px 8px;color:#4E342E;font-size:12px;}"
-            "QScrollArea{border:none;background:transparent;}"
-            "QScrollArea>QWidget>QWidget{background:transparent;}")
-
+        self.setMinimumSize(580, 380)
+        self.setStyleSheet(EDITOR_STYLE)
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 14, 18, 12)
-        root.setSpacing(9)
+        root.setContentsMargins(24, 20, 24, 15)
+        root.setSpacing(16)
 
         head = QHBoxLayout()
-        t = QLabel("📝 猫咪备忘录")
-        t.setStyleSheet("font-size:17px;font-weight:bold;color:#4E342E;")
+        head.setSpacing(12)
+        logo = QLabel()
+        head_image = QPixmap(asset_path("head_calico.png"))
+        if not head_image.isNull():
+            scaled = head_image.scaledToWidth(72, Qt.SmoothTransformation)
+            scaled.setDevicePixelRatio(2)
+            logo.setPixmap(scaled)
+        else:
+            logo.setPixmap(make_icon().pixmap(36, 34))
+        head.addWidget(logo)
+        t = QLabel("猫咪备忘录")
+        t.setStyleSheet("font-size:20px;font-weight:bold;color:#36271E;")
         head.addWidget(t)
-        head.addStretch(1)
         self.stat_lbl = QLabel("")
         self.stat_lbl.setStyleSheet("font-size:12px;color:#7A6A52;")
         head.addWidget(self.stat_lbl)
+        head.addStretch(1)
         b_add = QPushButton("＋ 新建")
-        b_add.setStyleSheet("background:#E8853A;font-size:13px;font-weight:bold;padding:6px 16px;")
+        b_add.setObjectName("primary")
         b_add.setCursor(Qt.PointingHandCursor)
-        b_add.clicked.connect(self._add)
+        b_add.clicked.connect(lambda: self._add())
         head.addWidget(b_add)
         root.addLayout(head)
 
         fil = QHBoxLayout()
         fil.setSpacing(8)
         fil.addWidget(QLabel("分类"))
-        self.f_cat = QComboBox()
-        self.f_cat.setMinimumWidth(110)
+        self.f_cat = ChoiceBox()
+        self.f_cat.setFixedWidth(165)
         self.f_cat.currentIndexChanged.connect(self.refresh)
         fil.addWidget(self.f_cat)
+        fil.addSpacing(12)
         fil.addWidget(QLabel("状态"))
-        self.f_state = QComboBox()
+        self.f_state = ChoiceBox()
+        self.f_state.setMinimumWidth(118)
         self.f_state.addItems(["未完成", "已完成", "全部"])
         self.f_state.currentIndexChanged.connect(self.refresh)
         fil.addWidget(self.f_state)
@@ -257,7 +252,7 @@ class EditorWindow(QWidget):
         root.addWidget(self.scroll, 1)
 
         self.tip_lbl = QLabel("双击小猫随时打开 · 数据实时同步到桌面面板")
-        self.tip_lbl.setStyleSheet("font-size:11px;color:#A6A59E;")
+        self.tip_lbl.setStyleSheet("font-size:12px;color:#776A5F;")
         root.addWidget(self.tip_lbl)
 
         self.tip_lbl.setTextFormat(Qt.PlainText)
@@ -403,11 +398,12 @@ class EditorWindow(QWidget):
             it = self.list_lay.takeAt(0)
             w = it.widget()
             if w:
+                w.hide()
                 w.deleteLater()
         if not rows:
             e = QLabel("这里空空的～ 点右上角「＋ 新建」记一条")
             e.setAlignment(Qt.AlignCenter)
-            e.setStyleSheet("color:#A6A59E;font-size:13px;padding:50px 0;")
+            e.setStyleSheet("color:#776A5F;font-size:14px;padding:50px 0;")
             self.list_lay.addWidget(e)
             self.list_lay.addStretch(1)
             return
@@ -418,61 +414,65 @@ class EditorWindow(QWidget):
             pinned = bool(it.get("pinned"))
             u = min(max(int(it.get("urgency", 3)), 0), 3)
             row = QFrame()
-            row.setStyleSheet("QFrame{background:%s;border:1px solid %s;border-radius:10px;}"
-                              % ("#F7EBCE" if pinned else "#E8D5AC",
-                                 "#D9B96E" if pinned else "#C9A876"))
+            row.setObjectName("memo")
+            row.setStyleSheet("#memo{background:%s;border:1px solid %s;border-radius:10px;}"
+                              % ("#FFF2DF" if pinned else "#FFFFFF",
+                                 "#EDCBA4" if pinned else "#EAE3D9"))
             h = QHBoxLayout(row)
-            h.setContentsMargins(10, 8, 8, 8)
-            h.setSpacing(9)
-            bar = QFrame()
-            bar.setFixedWidth(4)
-            bar.setStyleSheet("background:%s;border:none;border-radius:2px;" % U_COLORS[u])
-            h.addWidget(bar)
+            h.setContentsMargins(15, 12, 10, 12)
+            h.setSpacing(5)
+            dot = QFrame()
+            dot.setFixedSize(8, 8)
+            dot.setStyleSheet("background:%s;border-radius:4px;" % U_COLORS[u])
+            h.addWidget(dot)
+            h.addSpacing(6)
             v = QVBoxLayout()
             v.setSpacing(2)
             t_lbl = QLabel(str(it.get("title", "")))
+            t_lbl.setTextFormat(Qt.PlainText)
             t_lbl.setWordWrap(True)
             f = t_lbl.font()
             f.setBold(True)
             f.setStrikeOut(done_flag)
             t_lbl.setFont(f)
-            t_lbl.setStyleSheet("color:%s;font-size:13px;background:transparent;border:none;"
-                                % ("#A6A59E" if done_flag else "#2D2C28"))
+            t_lbl.setStyleSheet("color:%s;font-size:15px;background:transparent;border:none;"
+                                % ("#796F66" if done_flag else "#2D2C28"))
             v.addWidget(t_lbl)
             meta_bits = [str(it.get("cat", "")) or "未分类", U_NAMES[u]]
             if pinned:
-                meta_bits.append("📌 置顶")
+                meta_bits.insert(0, "置顶")
             ra = it.get("remindAt")
             if ra is not None:
                 try:
                     d = time.localtime(ra / 1000.0)
-                    meta_bits.append("⏰ %d/%d %02d:%02d%s"
+                    meta_bits.append("提醒 %d/%d %02d:%02d%s"
                                      % (d[1], d[2], d[3], d[4],
                                         " 已到期" if ra < now and not done_flag else ""))
                 except Exception:
                     pass
             m_lbl = QLabel(" · ".join(b for b in meta_bits if b))
-            m_lbl.setStyleSheet("color:#74726A;font-size:10.5px;background:transparent;border:none;")
+            m_lbl.setTextFormat(Qt.PlainText)
+            m_lbl.setWordWrap(True)
+            m_lbl.setStyleSheet("color:#71645B;font-size:12px;")
             v.addWidget(m_lbl)
-            h.addLayout(v)
+            h.addLayout(v, 1)
 
-            def btn(txt, tip, slot, color):
+            def btn(txt, tip, slot, name):
                 b = QPushButton(txt)
-                b.setFixedHeight(24)
-                b.setFixedWidth(44 if len(txt) <= 2 else 52)
+                b.setObjectName(name)
+                b.setProperty("rowAction", True)
                 b.setToolTip(tip)
                 b.setCursor(Qt.PointingHandCursor)
-                b.setStyleSheet("background:%s;" % color)
                 b.clicked.connect(slot)
-                return b
-            h.addWidget(btn("编辑", "编辑这条备忘", lambda _, i=iid: self._edit(i), "#7A96B8"))
-            h.addWidget(btn("完成" if not done_flag else "撤销", "切换完成状态",
-                            lambda _, i=iid: self._toggle_done(i), "#4C9A6A"))
-            h.addWidget(btn("置顶" if not pinned else "取消", "置顶 / 取消置顶",
-                            lambda _, i=iid: self._toggle_pin(i), "#C9A227"))
-            h.addWidget(btn("删除", "删除这条备忘",
-                            lambda _, i=iid, t=str(it.get("title", "")): self._del(i, t),
-                            "#C05B4D"))
+                h.addWidget(b)
+
+            btn("编辑", "编辑这条备忘", lambda _, i=iid: self._edit(i), "edit")
+            btn("完成" if not done_flag else "撤销", "切换完成状态",
+                lambda _, i=iid: self._toggle_done(i), "done")
+            btn("取消置顶" if pinned else "置顶", "置顶 / 取消置顶",
+                lambda _, i=iid: self._toggle_pin(i), "pin")
+            btn("删除", "删除这条备忘",
+                lambda _, i=iid, t=str(it.get("title", "")): self._del(i, t), "delete")
             self.list_lay.addWidget(row)
         self.list_lay.addStretch(1)
 
