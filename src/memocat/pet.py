@@ -5,7 +5,7 @@ import random
 import time
 
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QPoint, QPointF, QRectF
-from PyQt5.QtGui import QColor, QPainter, QFont, QPen, QPixmap, QPainterPath
+from PyQt5.QtGui import QCursor, QColor, QPainter, QFont, QPen, QPixmap, QPainterPath
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from .art import ACTS, CW, CH, _PX, _frames
@@ -14,6 +14,7 @@ from .config import CAT_W, CAT_H
 from .draw import draw_pixels
 from .editor import completion, open_editor
 from .head import expression, open_head
+from .idle import HeadIdle, IdleFrame
 from .interaction import DURATION, LINES, draw_prop, pose
 from .style import action_menu, menu_icon
 from .store import DataError, read_doc
@@ -67,6 +68,15 @@ class BallWidget(QWidget):
         for _i, _f in enumerate(self._head_frames()):
             _frames["head_%d" % _i] = _f
         self._head_pix = open_head()
+        self._idle = HeadIdle(time.monotonic())
+        self._idle_timer = QTimer(self)
+        self._idle_timer.timeout.connect(self._sample_idle)
+        self._completed = set()
+        self._feedback_timer = QTimer(self)
+        self._feedback_timer.setSingleShot(True)
+        self._feedback_timer.timeout.connect(self._celebrate)
+        completion().changed.connect(self._queue_completion)
+        completion().added.connect(self._nod)
         self._blink_t0 = None
         self._blink_timer = QTimer(self)
         self._blink_timer.setSingleShot(True)
@@ -94,8 +104,90 @@ class BallWidget(QWidget):
         self._act_timer.timeout.connect(self._schedule_act)
         self._schedule_act()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._reset_idle()
+
+    def hideEvent(self, event):
+        self._idle_timer.stop()
+        self._cancel_feedback()
+        super().hideEvent(event)
+
+    def _reset_idle(self):
+        self._idle.reset(time.monotonic())
+        if self._head_mode and self.isVisible() and not self.quiet:
+            self._idle_timer.start(120)
+        else:
+            self._idle_timer.stop()
+        self.update()
+
+    def _sample_idle(self):
+        if self.dragging or self._interaction or (self._msg and not self._reminder):
+            return
+        now = time.monotonic()
+        old = self._idle.frame
+        if self._reminder:
+            # 短暂抬头，不移动窗口或抢占提醒气泡。
+            t = min(1., (now - self._idle.active) / .55)
+            frame = self._idle.frame = IdleFrame(drop=-2.5 * math.sin(math.pi * t) ** 2)
+        else:
+            delta = QCursor.pos() - self.frameGeometry().center()
+            frame = self._idle.sample(now, (delta.x(), delta.y()), self.hovered or self.panel.isVisible())
+        if frame != old:
+            self.update()
+        # 静止时仅采样，过渡期间才提速。熟睡时只需慢速呼吸。
+        interval = 160 if frame.asleep else 40 if frame != old or frame.closed else 120
+        if self._idle_timer.interval() != interval:
+            self._idle_timer.setInterval(interval)
+
+    def _can_respond(self):
+        return (self._head_mode and self.isVisible() and not self.quiet and
+                not self.dragging and not self._reminder and not self._click_timer.isActive())
+
+    def _nod(self):
+        if self._can_respond() and not self._interaction and not self._completed:
+            self._interact("added")
+
+    def _cancel_feedback(self):
+        self._feedback_timer.stop()
+        self._completed.clear()
+
+    def _queue_completion(self, iid, done):
+        if not done:
+            self._completed.discard(iid)
+            if not self._completed:
+                self._feedback_timer.stop()
+            if self._interaction in ("done", "urgent", "clear"):
+                self._finish_interaction(interrupted=True)
+            return
+        if self._can_respond():
+            self._completed.add(iid)
+            self._feedback_timer.start(450)
+
+    def _celebrate(self):
+        ids = self._completed
+        self._completed = set()
+        if not self._can_respond() or self._interaction in ("pet", "eat", "yarn"):
+            return
+        try:
+            items = read_doc()["items"]
+        except DataError:
+            return
+        completed = [it for it in items if it.get("id") in ids and it.get("done")]
+        if not completed:
+            return
+        if all(it.get("done") for it in items):
+            self._interact("clear")
+        elif any(it.get("urgency") == 0 for it in completed):
+            self._interact("urgent")
+        else:
+            self._interact("done")
+
     # ---------------- 大头模式眨眼
     def _start_blink(self):
+        if self._idle.frame.closed or self._reminder:
+            self._blink_timer.start(random.randint(2000, 5500))
+            return
         self._blink_t0 = time.monotonic()
         self._anim.start(33)
 
@@ -122,6 +214,7 @@ class BallWidget(QWidget):
     def _interact(self, kind):
         if self.dragging or self._reminder:
             return
+        self._reset_idle()
         self._click_timer.stop()
         self._blink_timer.stop()
         self._blink_t0 = None
@@ -146,6 +239,11 @@ class BallWidget(QWidget):
 
     def set_quiet(self, quiet):
         self.quiet = quiet
+        self._reset_idle()
+        if quiet:
+            self._cancel_feedback()
+            if self._interaction in ("added", "done", "urgent", "clear"):
+                self._finish_interaction(interrupted=True)
         if quiet and not self._reminder:
             self._message_timer.stop()
             self._clear_message()
@@ -157,6 +255,11 @@ class BallWidget(QWidget):
 
     def show_message(self, text, *, reminder=False):
         if reminder:
+            self._reset_idle()
+            self._cancel_feedback()
+            if self._blink_t0 is not None:
+                self._blink_t0 = None
+                self._blink_timer.start(random.randint(2000, 5500))
             self._click_timer.stop()
             self._finish_interaction(interrupted=True)
         elif self._reminder or self.quiet:
@@ -211,7 +314,7 @@ class BallWidget(QWidget):
         偶尔做点符合"桌面小猫"气质的动作：
         歪头/哈欠/舔爪/玩毛线球/吃饭/趴下休息/开怀大笑/委屈哭泣（伸懒腰、洗脸已删）"""
         if self._head_mode:
-            # 头像模式：不调度任何动作（打盹/闲逛/小动作全封）
+            # 猫头空闲表情独立调度，不启动历史全身动作。
             self._act_timer.stop()
             return
         if time.time() - self._last_active > 75:
@@ -285,6 +388,11 @@ class BallWidget(QWidget):
 
     def _wake(self):
         self._last_active = time.time()
+        if self._head_mode:
+            if self._idle.frame.closed:
+                self._idle.wake(time.monotonic())
+                self._sample_idle()
+            return
         if self.state == "sleep":
             self.state = "yawn"                    # 睡醒先打个哈欠再坐好
             self._act_start = time.time()
@@ -421,21 +529,39 @@ class BallWidget(QWidget):
             ox = (w - fw) // 2
             oy = (h - fh) // 2
             p.save()
-            frac = self._blink_frac()
+            idle = self._idle.frame if not self.dragging else IdleFrame()
+            center = QPointF(ox + fw / 2, oy + fh / 2)
+            frac = max(self._blink_frac() or 0., idle.closed)
+            dy, angle = idle.drop, idle.angle
             if self._interaction:
-                center = QPointF(ox + fw / 2, oy + fh / 2)
                 progress = min(1., (time.monotonic() - self._interaction_start) / DURATION[self._interaction])
                 dy, angle, frac = pose(self._interaction, progress)
+            if dy or angle:
                 p.translate(center.x(), center.y() + dy)
                 p.rotate(angle)
                 p.translate(-center)
-            pm = expression(frac or 0., self._interaction in ("pet", "eat"),
-                            round(fw * zoom * self.devicePixelRatioF()))
+            happy = self._interaction in ("pet", "eat", "done", "urgent", "clear")
+            ears = idle.ear
+            if self._interaction == "pet" and not self.quiet:
+                spread = round(3 * frac)
+                ears = (spread, spread)
+            pm = expression(frac, happy, round(fw * zoom * self.devicePixelRatioF()),
+                            idle.gaze, ears)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.drawPixmap(QRectF(ox, oy, fw, fh), pm, QRectF(pm.rect()))
             p.restore()
             if self._interaction:
                 draw_prop(p, self._interaction, progress, center)
+            elif idle.asleep:
+                p.save()
+                p.setPen(QColor("#80708F"))
+                font = QFont()
+                font.setBold(True)
+                for size, x, y, letter in ((9, 20, 31, "z"), (12, 11, 24, "Z")):
+                    font.setPixelSize(size)
+                    p.setFont(font)
+                    p.drawText(QPointF(x, y + idle.drop), letter)
+                p.restore()
         else:
             fname, flip = self._pick_frame()
             frame = _frames[fname]                # 帧名 -> 像素矩阵（切勿传名字本身）
@@ -596,6 +722,8 @@ class BallWidget(QWidget):
             if not self.dragging and (event.globalPos() - self._press).manhattanLength() > 6:
                 self._click_timer.stop()
                 self.dragging = True
+                self._reset_idle()
+                self._cancel_feedback()
                 self._finish_interaction(interrupted=True)
                 self._anim.start(33)
                 self.panel.hide()
@@ -610,6 +738,7 @@ class BallWidget(QWidget):
         was_drag = self.dragging
         self.dragging = False
         if was_drag:
+            self._reset_idle()
             self.dragFinished.emit()
             self.update()
         if event.button() == Qt.LeftButton and self._double_click:

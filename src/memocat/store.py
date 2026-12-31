@@ -72,12 +72,13 @@ def set_done(iid, done):
         doc = read_doc()
         item = find_item(doc, iid)
         if item is None or bool(item.get("done")) == done:
-            return
+            return False
         item["done"] = done
         if done:
             item["notified"] = True
         # 撤销完成沿用原来的通知记录，重新设置提醒时间时才重置。
         write_doc(doc)
+        return True
 
 
 def toggle_pin(iid):

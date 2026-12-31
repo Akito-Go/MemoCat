@@ -87,6 +87,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         editor.open_editor()
         item = store.read_doc()["items"][0]
         self.assertEqual(item["title"], "核对库存")
+        self.assertEqual(self.cat._interaction, "added")
         self.panel.popup_at(self.cat)
         self.assertTrue(self.panel.isVisible())
         self.panel._toggle_pin(item["id"])
@@ -172,6 +173,84 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
             self.assertGreater(smile.pixelColor(x, 227).lightness(), 200)
         self.assertEqual(frame(.89), rest)
         self.assertEqual(frame(0, True), opened)
+
+    def test_idle_gaze_ears_sleep_and_wake(self):
+        from memocat.idle import HeadIdle, REST_AFTER
+        from memocat.head import expression
+
+        idle = HeadIdle(0)
+        left = idle.sample(.1, (-300, -200), False)
+        self.assertLess(left.gaze[0], 0)
+        self.assertLess(left.gaze[1], 0)
+        for i in range(20):
+            frame = idle.sample(2 + .05 * i, (-300, -200), False)
+        self.assertEqual(frame.gaze, (0, 0))
+        self.assertGreater(idle.sample(3, (300, 0), False).gaze[0], 0)
+        ear = idle.sample(idle.next_ear + .16, (300, 0), False)
+        self.assertEqual(sum(ear.ear), 4)
+        self.assertNotEqual(ear.angle, 0)
+        face = expression(0, False, 360).toImage()
+        turned = expression(0, False, 360, (12, 0)).toImage()
+        self.assertGreater(turned.pixelColor(96, 156).lightness(), 240)
+        self.assertLess(face.pixelColor(96, 156).lightness(), 100)
+        for side in ((4, 0), (0, 4), (3, 3)):
+            moved = expression(0, False, 360, ear=side).toImage()
+            self.assertNotEqual(face, moved)
+            self.assertEqual(face.copy(0, 116, 360, 227), moved.copy(0, 116, 360, 227))
+        self.assertAlmostEqual(idle.sample(REST_AFTER + .9, (300, 0), False).closed, .5)
+        asleep = idle.sample(REST_AFTER + 3, (300, 0), False)
+        self.assertTrue(asleep.asleep)
+        self.assertEqual(asleep.gaze, (0, 0))
+        self.assertNotEqual(asleep.drop, idle.sample(REST_AFTER + 4, (300, 0), False).drop)
+        self.assertFalse(idle.sample(REST_AFTER + 5, (60, 0), False).asleep)
+        self.assertEqual(idle.sample(REST_AFTER + 5.3, (60, 0), False).closed, 0)
+
+    def test_sleep_respects_quiet_reminder_and_visibility(self):
+        from memocat.idle import REST_AFTER
+        self.cat.show()
+        self.cat.hovered = False
+        with patch("memocat.pet.QCursor.pos", return_value=QPoint(-900, -900)):
+            self.cat._idle.active -= REST_AFTER + 4
+            self.cat._sample_idle()
+            self.assertTrue(self.cat._idle.frame.asleep)
+            self.cat.show_message("到期", reminder=True)
+            self.assertFalse(self.cat._idle.frame.asleep)
+            self.cat.set_quiet(True)
+            self.assertEqual(self.cat._msg, "到期")
+            self.assertFalse(self.cat._idle_timer.isActive())
+            self.cat.set_quiet(False)
+            self.assertTrue(self.cat._idle_timer.isActive())
+            self.cat.hide_pet()
+            self.assertFalse(self.cat._idle_timer.isActive())
+            self.cat.show_pet()
+            self.assertTrue(self.cat._idle_timer.isActive())
+
+    def test_success_feedback_coalesces_and_yields_to_reminders(self):
+        store.write_doc({"items": [{"id": "a"}, {"id": "b", "urgency": 0}, {"id": "c"}]})
+        self.cat.show()
+        signal = editor.completion()
+        signal.apply("a", True)
+        signal.apply("a", False)
+        self.assertFalse(self.cat._feedback_timer.isActive())
+        signal.apply("missing", True)
+        self.assertFalse(self.cat._feedback_timer.isActive())
+        with patch.object(self.cat, "_interact", wraps=self.cat._interact) as react:
+            signal.apply("a", True)
+            signal.apply("b", True)
+            QTest.qWait(550)
+            react.assert_called_once_with("urgent")
+            signal.apply("c", True)
+            QTest.qWait(550)
+            self.assertEqual(self.cat._interaction, "clear")
+            self.cat.show_message("到期", reminder=True)
+            self.assertIsNone(self.cat._interaction)
+            self.assertEqual(self.cat._msg, "到期")
+            self.cat._clear_message()
+            self.cat.set_quiet(True)
+            signal.apply("a", False)
+            signal.apply("a", True)
+            self.assertFalse(self.cat._feedback_timer.isActive())
+            self.assertEqual(react.call_count, 2)
 
     def test_idle_blink_and_badge(self):
         self.assertFalse(self.cat._anim.isActive())

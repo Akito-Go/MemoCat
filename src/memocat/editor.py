@@ -34,9 +34,12 @@ def guard_data(action):
 
 class Completion(QObject):
     refreshed = pyqtSignal()
+    added = pyqtSignal()
+    changed = pyqtSignal(object, bool)
 
     def apply(self, iid, done):
-        set_done(iid, done)
+        if set_done(iid, done):
+            self.changed.emit(iid, done)
         # 即使条目已被其他入口处理或删除，也要让旧视图回读当前状态。
         self.refreshed.emit()
 
@@ -351,6 +354,7 @@ class EditorWindow(QWidget):
                 doc = read_doc()
                 dlg.apply(doc)
                 write_doc(doc)
+            completion().added.emit()
             self.refresh()
 
     @guard_data

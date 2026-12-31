@@ -5,8 +5,13 @@ from PyQt5.QtCore import Qt, QPointF, QRectF
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen
 
 
-DURATION = {"pet": 0.84, "eat": 1.85, "yarn": 2.35}
+DURATION = {"pet": 0.84, "eat": 1.85, "yarn": 2.35,
+            "added": .62, "done": 1.1, "urgent": 1.2, "clear": 1.45}
 LINES = {
+    "added": ("记好啦～", "交给我吧！"),
+    "done": ("又搞定一件啦！", "干得漂亮～", "辛苦啦！"),
+    "urgent": ("要紧的事搞定啦！", "这下安心啦～"),
+    "clear": ("全部完成啦！", "待办清空啦～"),
     "pet": ("喵～", "摸摸我～", "好舒服呀", "今天也辛苦啦", "陪你工作喵",
             "我在这里呀", "再摸一下嘛", "小猫陪你看备忘录~"),
     "eat": ("开饭啦！", "好香呀～", "啊呜～", "谢谢投喂！"),
@@ -26,6 +31,12 @@ def roll(t):
 
 def pose(kind, t):
     """返回下沉距离、侧倾角度和闭眼程度。"""
+    if kind == "added":
+        return 2.6 * (ease(t, 0, .35) - ease(t, .35, 1)), 0, 0
+    if kind in ("done", "urgent", "clear"):
+        lift = {"done": 2, "urgent": 4, "clear": 5}[kind]
+        return (-lift * sin(pi * ease(t, .1, .75)) + 1.5 * sin(pi * ease(t, .75, 1)),
+                0, ease(t, .04, .24) - ease(t, .62, .94))
     if kind == "pet":
         press = ease(t, 0, .23) - ease(t, .4, .72)
         rebound = ease(t, .46, .72) - ease(t, .72, 1)
@@ -118,9 +129,31 @@ def yarn(p, t):
     p.drawLine(1, 3, 6, 7)
 
 
+def stars(p, t, count):
+    p.setPen(QPen(QColor("#B4681E"), .9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(QColor("#FFDA60"))
+    for i in range(count):
+        u = (t - .055 * i) / .72
+        if not 0 < u < 1:
+            continue
+        p.save()
+        p.translate((-1 if i % 2 == 0 else 1) * (30 + 14 * u - i), 6 * i - 24 * u)
+        scale = sin(pi * u) * (1 if i < 2 else .72)
+        p.scale(scale, scale)
+        p.rotate(35 * u)
+        star = QPainterPath(QPointF(0, -7))
+        for x, y in ((6, 0), (0, 7), (-6, 0), (0, -7)):
+            star.quadTo(0, 0, x, y)
+        p.drawPath(star)
+        p.restore()
+
+
 def draw_prop(p, kind, t, center):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     p.translate(center)
-    {"pet": heart, "eat": fish, "yarn": yarn}[kind](p, t)
+    if kind in ("done", "urgent", "clear"):
+        stars(p, t, {"done": 2, "urgent": 3, "clear": 5}[kind])
+    elif kind != "added":
+        {"pet": heart, "eat": fish, "yarn": yarn}[kind](p, t)
     p.restore()
