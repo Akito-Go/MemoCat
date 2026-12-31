@@ -401,3 +401,152 @@ class BackupTests(unittest.TestCase):
         b.restore(old, *b.preview(old)[1:])
         self.assertEqual(store.read_doc()["n"], 1)
         self.assertIn(3, [json.loads(p.read_bytes())["n"] for p in independent.glob("before-*.json")])
+
+
+class ConflictTests(unittest.TestCase):
+    def setUp(self):
+        from memocat import backup, location, conflicts
+        self.backup, self.location, self.conflicts = backup, location, conflicts
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.main = self.root / "memos.json"
+        self.copy = self.root / "memos (笔记本的冲突副本).json"
+        self.remote = '{"items":[{"id":"b","title":"远程"}]}'.encode()
+        for context in (patch.object(location, "DEFAULT", self.root),
+                        patch.multiple(backup, custom=None, warning=""),
+                        patch.multiple(store, DATA=str(self.main), LOG=str(self.root / "widget.log"),
+                                       MIRROR_PATH=str(self.root / "memos_mirror.json"),
+                                       custom_directory=False, location_error="")):
+            context.start()
+            self.addCleanup(context.stop)
+        store.write_doc({"items": [{"id": "a", "title": "本机", "remindAt": 1000}]})
+        self.original = self.main.read_bytes()
+
+    def test_stale_document_after_refresh_and_mid_write(self):
+        stale = store.read_doc()
+        self.main.write_bytes(self.remote)
+        store.read_doc()
+        with self.assertRaises(store.Conflict):
+            store.write_doc(stale)
+        self.assertFalse(list(self.root.glob("*.bak*")))
+        self.main.write_bytes(self.original)
+        with self.conflicts.writer(self.root):
+            with self.assertRaises(store.Conflict):
+                store.write_doc(stale)
+        self.assertEqual(self.main.read_bytes(), self.original)
+
+        def change(path):
+            if list(self.root.glob("memos.json.tmp-*")):
+                self.main.write_bytes(self.remote)
+        with patch.object(self.conflicts, "check", side_effect=change):
+            with self.assertRaises(store.Conflict):
+                store.write_doc(stale)
+        self.assertEqual(self.main.read_bytes(), self.remote)
+        self.assertFalse(list(self.root.glob("memos.json.tmp-*")))
+
+    def test_copy_names_and_non_conflicts(self):
+        for name in ("memos.json.bak1", "memos_mirror (conflicted copy).json",
+                     "memos.json.tmp", "memos-2026-10-23.json", "notes (1).json"):
+            (self.root / name).touch()
+        self.assertFalse(self.conflicts.copies(self.root))
+        names = ["memos (1).json", "memos (Mac's conflicted copy 2026-02-01).json",
+                 "memos.sync-conflict-20261231-012000-ABCD.json", "memos-DESKTOP-123.json",
+                 self.copy.name]
+        for name in names:
+            (self.root / name).touch()
+        self.assertCountEqual([p.name for p in self.conflicts.copies(self.root)], names)
+
+    def test_conflict_blocks_mutations_until_archived(self):
+        manual = self.backup.manual()
+        self.copy.write_bytes(self.remote)
+        folder = self.root / "next"
+        folder.mkdir()
+        for operation in (lambda: store.set_done("a", True), lambda: store.due_reminders(2000),
+                          lambda: self.location.move_to(folder),
+                          lambda: self.backup.restore(manual, *self.backup.preview(manual)[1:])):
+            with self.assertRaises(store.Conflict):
+                operation()
+        self.assertEqual(self.main.read_bytes(), self.original)
+        self.assertEqual(self.copy.read_bytes(), self.remote)
+        archived = self.backup.resolve(self.copy, self.remote, self.original, False)
+        self.assertEqual(archived.read_bytes(), self.remote)
+        self.assertIn(archived, [p for _, p in self.backup.history()])
+        self.assertEqual(store.due_reminders(2000)[0]["id"], "a")
+
+    def test_choose_copy_protects_original_and_checks_both_versions(self):
+        self.copy.write_bytes(self.remote)
+        for selected, main in ((b"changed", self.original), (self.remote, b"changed")):
+            with self.assertRaises(store.DataError):
+                self.backup.resolve(self.copy, selected, main, True)
+        with patch.object(self.backup, "_snapshot", side_effect=OSError), self.assertRaises(OSError):
+            self.backup.resolve(self.copy, self.remote, self.original, True)
+        self.assertEqual(self.main.read_bytes(), self.original)
+        self.assertEqual(self.copy.read_bytes(), self.remote)
+        archive = self.backup.resolve(self.copy, self.remote, self.original, True)
+        self.assertEqual(archive.read_bytes(), self.remote)
+        self.assertEqual(store.read_doc()["items"][0]["id"], "b")
+        self.assertIn(self.original, [p.read_bytes() for p in archive.parent.glob("before-*.json")])
+
+    def test_two_devices_keep_separate_versions(self):
+        shared = self.root / "云盘"
+        shared.mkdir()
+        self.location.move_to(shared)
+        store.set_done("a", True)
+        other = self.root / "computer2"
+        other.mkdir()
+        with patch.object(self.location, "DEFAULT", other):
+            for i in range(8):
+                store.write_doc({"items": [], "n": i})
+        versions = list((shared / "MemoCat-Backups").glob("device-*.json"))
+        self.assertEqual(len(versions), 6)
+        self.assertEqual(sorted(json.loads(p.read_bytes()).get("n", -1) for p in versions),
+                         [-1, 3, 4, 5, 6, 7])
+
+    def test_connect_only_new_device_after_confirming_exact_data(self):
+        folder = self.root / "云盘"
+        folder.mkdir()
+        main = folder / "memos.json"
+        main.write_bytes(self.remote)
+        self.assertIsNone(self.location.existing(folder))
+        with self.assertRaises(store.DataError):
+            self.location.connect(folder, self.remote)
+        other = self.root / "新设备"
+        other.mkdir()
+        with patch.object(self.location, "DEFAULT", other):
+            self.location.load()
+            raw, count = self.location.existing(folder)
+            self.assertEqual(count, 1)
+            main.write_bytes(self.original)
+            with self.assertRaises(store.DataError):
+                self.location.connect(folder, raw)
+            main.write_bytes(self.remote)
+            self.location.connect(folder, raw)
+            self.location.load()
+            self.assertEqual(self.location.current(), folder)
+            self.assertEqual(main.read_bytes(), self.remote)
+            self.assertEqual(self.main.read_bytes(), self.original)
+            self.assertEqual(store.read_doc()["items"][0]["title"], "远程")
+
+    def test_multiple_conflicts_never_choose_an_arbitrary_winner(self):
+        self.copy.write_bytes(self.remote)
+        second = self.root / "memos (2).json"
+        second.write_bytes(self.original)
+        with self.assertRaises(store.DataError):
+            self.backup.resolve(self.copy, self.remote, self.original, True)
+        self.assertEqual(self.main.read_bytes(), self.original)
+        self.backup.resolve(second, self.original, self.original, False)
+        with self.assertRaises(store.Conflict):
+            store.toggle_pin("a")
+        self.backup.resolve(self.copy, self.remote, self.original, True)
+        self.assertEqual(len(list(self.backup.directory().glob("conflict-*.json"))), 2)
+
+    def test_interrupted_first_save_blocks_initialization(self):
+        self.main.unlink()
+        Path(store.MIRROR_PATH).unlink()
+        pending = self.root / "memos.json.tmp-other.tmp"
+        pending.write_bytes(self.original)
+        with self.assertRaises(store.DataError):
+            store.write_doc({"items": []})
+        self.assertEqual(pending.read_bytes(), self.original)
+        self.assertFalse(self.main.exists())

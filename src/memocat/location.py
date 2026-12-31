@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from . import config, store
+from . import config, conflicts, store
 from .store import DataError
 
 DEFAULT = Path(config.BASE)
@@ -57,6 +57,8 @@ def _fixed_mirror(directory):
 
 
 def _snapshot(directory):
+    if any(directory.glob("memos.json.tmp-*.tmp")):
+        raise DataError("发现未完成的保存，请保留临时文件并检查后再切换。")
     result = {}
     for name in (*FILES, MAIN + ".tmp"):
         if name == MIRROR and _fixed_mirror(directory):
@@ -97,11 +99,46 @@ def save_config(target, data):
         raise
 
 
+def existing(folder):
+    """仅从未落盘的新设备可直接接入已同步的目录，不能把本地空表写过去。"""
+    from . import backup
+    with store.lock:
+        target = Path(folder).resolve(strict=True)
+        if (store.custom_directory or target.samefile(DEFAULT) or not (target / MAIN).is_file()
+                or _snapshot(DEFAULT) or _record() is not None):
+            return None
+        store.read_doc()
+        conflicts.check(target)
+        if os.path.lexists(target / POINTER):
+            raise DataError("请选择云盘数据目录，不要接入另一台设备的程序目录。")
+        data = _snapshot(target).get(MAIN)
+        if data is None:
+            raise DataError("备忘文件已变化，请重新选择。")
+        return data, len(backup.decode(data)["items"])
+
+
+def connect(folder, selected):
+    with store.lock:
+        target = Path(folder).resolve(strict=True)
+        if target.samefile(DEFAULT):
+            raise DataError("请选择已同步的备忘目录。")
+        with conflicts.writer(DEFAULT), conflicts.writer(target):
+            version = existing(target)
+            if version is None or version[0] != selected:
+                raise DataError("目录内容已变化，请重新核对。")
+            _save_record(target, {})
+            _select(target, True)
+
+
 def move_to(folder):
     """复制并核对后再切换。与网页保存、桌面编辑和到期提醒共用同一把锁。"""
     with store.lock:
         try:
-            return _move(Path(folder).resolve(strict=True))
+            target = Path(folder).resolve(strict=True)
+            if target.samefile(current()):
+                return
+            with conflicts.writer(current()), conflicts.writer(target):
+                return _move(target)
         except DataError:
             raise
         except (OSError, ValueError, RuntimeError) as exc:
@@ -112,8 +149,6 @@ def _move(target):
     source = current()
     if not target.is_dir():
         raise DataError("请选择可用的文件夹。")
-    if target.samefile(source):
-        return
     restoring = target.samefile(DEFAULT)
     if restoring:
         target = DEFAULT
@@ -157,6 +192,8 @@ def _move(target):
             raise DataError("文件核对不一致，已停止切换。请检查是否有其他程序正在修改备忘。")
         if _record() != record:
             raise DataError("存储位置配置已改变，请重启小猫后重试。")
+        conflicts.check(source)
+        conflicts.check(target)
         _save_record(target, original)
     except Exception:
         for path in created:

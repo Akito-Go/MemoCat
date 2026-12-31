@@ -452,6 +452,41 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         QTest.qWait(60)
         self.assertFalse(self.cat._msg)
 
+    def test_web_rejects_unversioned_stale_and_conflicting_saves(self):
+        from contextlib import closing
+        from http.client import HTTPConnection
+        from threading import Thread
+        from memocat.server import Handler, _Server
+        store.write_doc({"items": [{"id": "a", "title": "本机"}]})
+        with _Server(("127.0.0.1", 0), Handler) as server:
+            def request(tag=None, method="POST"):
+                headers = {"If-Match": tag} if tag else {}
+                with closing(HTTPConnection(*server.server_address, timeout=5)) as client:
+                    client.request(method, "/api/memos", b'{"items":[]}' if method == "POST" else None, headers)
+                    response = client.getresponse()
+                    response.read()
+                    return response.status, response.getheader("ETag")
+
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                status, first = request(method="GET")
+                self.assertEqual(status, 200)
+                self.assertEqual(request()[0], 428)
+                store.toggle_pin("a")
+                self.assertEqual(request(first)[0], 412)
+                _, fresh = request(method="GET")
+                copy = self.root / "memos (1).json"
+                copy.write_bytes(Path(store.DATA).read_bytes())
+                self.assertEqual(request(fresh)[0], 409)
+                self.assertTrue(store.read_doc()["items"][0]["pinned"])
+                copy.unlink()
+                self.assertEqual(request(fresh)[0], 200)
+                self.assertEqual(store.read_doc()["items"], [])
+            finally:
+                server.shutdown()
+                worker.join()
+
     def test_conflicting_ports_skip_http_only(self):
         from memocat import app
         with patch.object(app, "_Server", side_effect=OSError) as bind, \
@@ -895,6 +930,68 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.assertEqual(restore_point(saved, [primary, second], primary, size),
                          QPoint(1513, 200))
         self.assertEqual(restore_point(["broken"], [primary], primary, size), QPoint(989, 630))
+
+    def test_sync_conflict_dialog(self):
+        from PyQt5.QtCore import QSettings
+        from PyQt5.QtWidgets import QMessageBox
+        from memocat import settings
+        from memocat.placement import Placement
+        store.write_doc({"items": [{"id": "old", "title": "本机"}]})
+        copy = self.root / "memos (1).json"
+        copy.write_bytes(b'{"items":[{"id":"new","title":"other"}]}')
+        window = settings.PetSettings(Placement(self.cat, QSettings(
+            str(self.root / "sync.ini"), QSettings.IniFormat)), self.cat.show)
+        self.addCleanup(window.close)
+        window.open_settings()
+        self.assertEqual(window.restore_folder.text(), "处理冲突")
+        self.assertFalse(window.change_folder.isEnabled())
+
+        def choose(use):
+            box = self.app.activeModalWidget()
+            if use:
+                next(b for b in box.buttons() if b.text() == "采用副本").click()
+            else:
+                box.defaultButton().click()
+        with patch.object(QMessageBox, "information"):
+            QTimer.singleShot(45, lambda: choose(False))
+            window.restore_folder.click()
+            self.assertTrue(copy.exists())
+            self.assertEqual(store.read_doc()["items"][0]["id"], "old")
+            QTimer.singleShot(45, lambda: choose(True))
+            window.restore_folder.click()
+        self.assertTrue(window.change_folder.isEnabled())
+        self.assertEqual(store.read_doc()["items"][0]["id"], "new")
+        self.assertTrue(list((self.root / "MemoCat-Backups").glob("conflict-*.json")))
+
+    def test_remote_edit_during_delete_or_edit(self):
+        store.write_doc({"items": [{"id": "a", "title": "初稿"}]})
+        window = editor.EditorWindow()
+        self.addCleanup(window.close)
+
+        def remote(*args):
+            store.write_doc({"items": [{"id": "a", "title": "外部修改"}]})
+            return True
+        with patch.object(editor, "confirm_discard", side_effect=remote), \
+                patch.object(editor.QMessageBox, "warning") as warning:
+            window._del("a", "初稿")
+            warning.assert_called_once()
+        self.assertEqual(store.read_doc()["items"][0]["title"], "外部修改")
+
+        draft = []
+        def inspect():
+            dialog = self.app.activeModalWidget()
+            draft.append(dialog.e_title.text())
+            dialog.done(0)
+        def change():
+            dialog = self.app.activeModalWidget()
+            dialog.e_title.setText("本机草稿")
+            store.write_doc({"items": [{"id": "a", "title": "再次修改"}]})
+            dialog.accept()
+        with patch.object(editor.QMessageBox, "warning", side_effect=lambda *a: QTimer.singleShot(45, inspect)):
+            QTimer.singleShot(45, change)
+            window._edit("a")
+        self.assertEqual(draft, ["本机草稿"])
+        self.assertEqual(store.read_doc()["items"][0]["title"], "再次修改")
 
     def test_backup_dialog(self):
         from PyQt5.QtCore import QSettings

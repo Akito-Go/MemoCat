@@ -70,7 +70,7 @@ def verify_windows_exe(exe):
     archive = CArchiveReader(exe)
     files = {n.replace("\\", "/") for n in archive.toc}
     modules = archive.open_embedded_archive("PYZ.pyz").toc
-    required = {"memocat.app", "memocat.store", "memocat.location", "memocat.backup", "memocat.head", "memocat.settings", "memocat.idle",
+    required = {"memocat.app", "memocat.store", "memocat.location", "memocat.backup", "memocat.conflicts", "memocat.head", "memocat.settings", "memocat.idle",
                 "memocat.interaction", "memocat.panel", "memocat.editor", "memocat.timing",
                 "memocat.reminders", "win32timezone"}
     if ("PyQt5/Qt5/plugins/platforms/qwindows.dll" not in files

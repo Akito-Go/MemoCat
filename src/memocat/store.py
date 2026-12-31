@@ -3,10 +3,12 @@
 from datetime import datetime
 import json
 import os
-import shutil
+from pathlib import Path
 import time
 from threading import RLock
 
+from . import conflicts
+from .conflicts import Conflict, DataError
 from .config import DATA, LOG, MIRROR_PATH
 
 
@@ -16,8 +18,12 @@ custom_directory = False
 location_error = ""
 
 
-class DataError(OSError):
-    """存档不可读或不可安全写入。"""
+class Document(dict):
+    """原始内容只用于保存时比对，不写入 JSON，也不随后台刷新而改变。"""
+
+    def __init__(self, data, source):
+        super().__init__(data)
+        self.source = source
 
 
 def reminder_ms(value):
@@ -147,15 +153,16 @@ def read_doc():
         if location_error:
             raise DataError(location_error)
         try:
-            with open(DATA, "r", encoding="utf-8-sig") as f:
-                return normalize(json.load(f))
+            with open(DATA, "rb") as f:
+                raw = f.read()
+            return Document(normalize(json.loads(raw.decode("utf-8-sig"))), raw)
         except FileNotFoundError:
             if custom_directory:
                 raise DataError("自定义目录或备忘文件不可用，已暂停写入。请重新连接或还原原文件。")
             # 仅首次启动可创建空表，已有备份时不能用空表覆盖恢复线索。
             backups = [f"{DATA}.bak{i}" for i in range(1, 6)]
             if not any(os.path.lexists(path) for path in (DATA, DATA + ".tmp", MIRROR_PATH, *backups)):
-                return normalize({"items": []})
+                return Document(normalize({"items": []}), None)
             raise DataError("主文件缺失，请检查 memos.json 和备份后重试。")
         except (OSError, ValueError, TypeError, OverflowError, RecursionError) as exc:
             raise DataError("无法读取 memos.json，已暂停写入。请检查文件或备份。") from exc
@@ -164,6 +171,7 @@ def read_doc():
 def due_reminders(now_ms):
     with lock:
         doc = read_doc()
+        conflicts.check(Path(DATA).parent)
         due = [i for i in doc["items"] if not i.get("done") and not i.get("notified")
                and i.get("remindAt") is not None and i["remindAt"] <= now_ms]
         if due:
@@ -173,38 +181,55 @@ def due_reminders(now_ms):
         return due
 
 
-def write_doc(d):
-    with lock:
-        # 即使网页或编辑窗口已持有旧副本，也必须再次确认磁盘文件可读。
-        read_doc()
+def write_doc(d, *, expected=None):
+    with lock, conflicts.writer(Path(DATA).parent):
+        current = read_doc()
+        if current.source is None and any(Path(DATA).parent.glob("memos.json.tmp-*.tmp")):
+            raise DataError("发现未完成的保存，请先保留并核对临时文件。")
+        base = expected if expected is not None else d
+        if isinstance(base, Document) and base.source != current.source:
+            raise Conflict("存档已在其他窗口或设备更新，请刷新后重试。")
         normalize(d)
         try:
-            _write(d)
+            encoded = _write(d, current.source)
+        except DataError:
+            raise
         except OSError as exc:
             raise DataError("备忘未保存，请检查存储空间和写入权限。") from exc
+        if isinstance(d, Document):
+            d.source = encoded
 
 
-def _write(d):
-    tmp = DATA + ".tmp"
+def _write(d, original):
+    from .backup import _verified_file
+    folder = Path(DATA).parent
     encoded = json.dumps(d, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
-    with open(tmp, "wb") as f:
-        f.write(encoded)
-    # 替换成功前保留主文件，另存最近 5 份快照。
-    try:
-        if os.path.isfile(DATA) and os.path.getsize(DATA) > 0:
-            for i in range(5, 1, -1):
-                previous = "%s.bak%d" % (DATA, i - 1)
-                if os.path.exists(previous):
-                    os.replace(previous, "%s.bak%d" % (DATA, i))
-            shutil.copyfile(DATA, DATA + ".bak1")
-    except OSError:
-        log("backup rotate failed")
-    os.replace(tmp, DATA)
+    with _verified_file(folder, "memos.json.tmp-", encoded) as pending:
+        # 使用已读到的原件轮转，不能把刚同步过来的另一个版本当成原件。
+        conflicts.check(folder)
+        if read_doc().source != original:
+            raise Conflict("保存期间存档已改变，已停止写入。")
+        if original is not None:
+            try:
+                with _verified_file(folder, "memos.json.tmp-", original) as prior:
+                    for i in range(5, 1, -1):
+                        previous = f"{DATA}.bak{i - 1}"
+                        if os.path.exists(previous):
+                            os.replace(previous, f"{DATA}.bak{i}")
+                    os.replace(prior, DATA + ".bak1")
+            except OSError:
+                log("backup rotate failed")
+            conflicts.check(folder)
+            if read_doc().source != original:
+                raise Conflict("保存期间存档已改变，已停止写入。")
+        os.replace(pending, DATA)
     sync_copies(encoded)
+    return encoded
 
 
 def sync_copies(encoded):
     from . import backup
+    backup.device_copy(encoded)
     backup.automatic(encoded)
     # 镜像不可用时，已保存的主文件仍然有效。
     try:

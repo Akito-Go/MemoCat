@@ -16,3 +16,7 @@ memos.json.bak*
 MemoCat-before-restore-*/
 .memocat-backup.json*
 MemoCat-Backups*/
+
+.memocat-write.lock
+.memocat-device.json*
+memos*.json

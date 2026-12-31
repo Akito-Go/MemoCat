@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 from .config import INDEX_HTML
-from .store import DataError, lock, log, read_doc, write_doc
+from .store import Conflict, DataError, lock, log, read_doc, write_doc
 
 
 def revision(doc):
@@ -61,10 +61,15 @@ class Handler(BaseHTTPRequestHandler):
                 d = json.loads(self.rfile.read(n).decode("utf-8"))
                 expected = self.headers.get("If-Match")
                 with lock:
-                    if expected and expected != revision(read_doc()):
+                    if not expected:
+                        return self._send(428, b'{"ok":false}', "application/json")
+                    base = read_doc()
+                    if expected != revision(base):
                         return self._send(412, b'{"ok":false}', "application/json")
-                    write_doc(d)
+                    write_doc(d, expected=base)
                 return self._send(200, b'{"ok":true}', "application/json", revision(d))
+            except Conflict:
+                return self._send(409, b'{"ok":false}', "application/json")
             except DataError:
                 return self._send(503, b'{"ok":false}', "application/json")
             except (ValueError, TypeError, OverflowError, RecursionError):

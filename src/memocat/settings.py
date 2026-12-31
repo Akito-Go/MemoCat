@@ -7,7 +7,7 @@ from PyQt5.QtGui import QCursor, QDesktopServices, QPixmap
 from PyQt5.QtWidgets import (QApplication, QDialog, QFileDialog, QMessageBox, QFrame, QHBoxLayout, QLabel,
                              QListWidget, QListWidgetItem, QPushButton, QVBoxLayout)
 
-from . import backup, location, store
+from . import backup, conflicts, location, store
 from .editor import completion, make_icon, window_shortcut
 from .head import open_head
 from .stationery import sticker
@@ -114,7 +114,7 @@ class PetSettings(QDialog):
         self.change_folder = QPushButton("更改位置", objectName="primary")
         self.change_folder.clicked.connect(self.choose_directory)
         self.restore_folder = QPushButton("恢复默认路径")
-        self.restore_folder.clicked.connect(lambda: self.switch_directory(location.DEFAULT))
+        self.restore_folder.clicked.connect(self.restore_or_resolve)
         actions.addWidget(self.open_folder)
         actions.addWidget(self.restore_folder)
         actions.addStretch()
@@ -154,8 +154,56 @@ class PetSettings(QDialog):
         self.path_label.setToolTip(text)
         self.path_label.setText(self.path_label.fontMetrics().elidedText(
             text, Qt.ElideMiddle, self.width() - 86))
-        self.restore_folder.setEnabled(store.custom_directory and not store.location_error)
-        self.change_folder.setEnabled(not store.location_error)
+        try:
+            self.pending = conflicts.copies(directory)
+        except store.DataError:
+            self.pending = []
+        if self.pending:
+            self.storage_state.setText(f"{len(self.pending)} 份冲突 · 只读")
+        self.restore_folder.setText("处理冲突" if self.pending else "恢复默认路径")
+        self.restore_folder.setEnabled(bool(self.pending or store.custom_directory) and not store.location_error)
+        self.change_folder.setEnabled(not store.location_error and not self.pending)
+
+    def restore_or_resolve(self):
+        if not self.pending:
+            self.switch_directory(location.DEFAULT)
+            return
+        path = self.pending[0]
+        try:
+            doc, selected, original = backup.preview(path)
+            current = store.read_doc()
+            if current.source != original:
+                raise store.Conflict("主存档已变化，请重新核对。")
+            box = QMessageBox(self)
+            box.setWindowTitle("处理同步冲突")
+            box.setTextFormat(Qt.PlainText)
+            box.setText(f"当前 {len(current['items'])} 条 · 副本 {len(doc['items'])} 条")
+            box.setInformativeText(f"{path.name}\n\n请先暂停其他设备编辑。两份文件都会保留，"
+                                   "选中的版本将作为主存档，不自动合并。"
+                                   + ("多份冲突请逐一归档，再从备份恢复。" if len(self.pending) > 1 else ""))
+            def summary(rows):
+                return "\n".join(("✓ " if row.get("done") else "· ") + str(row.get("title", ""))
+                                 + "  " + str(row.get("note", "")) for row in rows)
+            box.setDetailedText("当前备忘\n" + summary(current["items"]) +
+                                "\n\n冲突副本\n" + summary(doc["items"]))
+            keep = box.addButton("保留当前并归档副本", QMessageBox.AcceptRole)
+            keep.setEnabled(original is not None)
+            use = box.addButton("采用副本", QMessageBox.DestructiveRole)
+            use.setEnabled(len(self.pending) == 1)
+            cancel = box.addButton("取消", QMessageBox.RejectRole)
+            box.setDefaultButton(cancel)
+            box.setEscapeButton(cancel)
+            box.exec_()
+            if box.clickedButton() not in (keep, use):
+                return
+            backup.resolve(path, selected, original, box.clickedButton() is use)
+            completion().refreshed.emit()
+            self.placement.cat._refresh_badge()
+            QMessageBox.information(self, "已处理冲突", "副本已归档，可在「备份与恢复」中查看。")
+        except OSError as exc:
+            QMessageBox.warning(self, "请核对同步文件", str(exc))
+        finally:
+            self.refresh_directory()
 
     def open_backups(self):
         dialog = BackupDialog(self)
@@ -178,13 +226,22 @@ class PetSettings(QDialog):
             self.switch_directory(folder)
 
     def switch_directory(self, folder):
+        try:
+            existing = location.existing(folder)
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "未切换存储位置", str(exc))
+            return
         box = QMessageBox(self)
         box.setWindowTitle("更改备忘存储位置")
         box.setTextFormat(Qt.PlainText)
-        box.setText("将备忘和备份复制到以下目录？")
-        box.setInformativeText(QDir.toNativeSeparators(str(folder)) +
-                               "\n\n原目录的文件会保留。恢复默认路径时，未变动的旧文件会单独归档。")
-        confirm = box.addButton("复制并切换", QMessageBox.AcceptRole)
+        if existing:
+            box.setText(f"接入此目录已有的 {existing[1]} 条备忘？")
+            note = "接入时不会覆盖现有文件。请等云盘同步完成后再编辑，避免多台设备同时修改。"
+        else:
+            box.setText("将备忘和备份复制到以下目录？")
+            note = "原目录的文件会保留。恢复默认路径时，未变动的旧文件会单独归档。"
+        box.setInformativeText(QDir.toNativeSeparators(str(folder)) + "\n\n" + note)
+        confirm = box.addButton("接入已有备忘" if existing else "复制并切换", QMessageBox.AcceptRole)
         cancel = box.addButton("取消", QMessageBox.RejectRole)
         box.setDefaultButton(cancel)
         box.setEscapeButton(cancel)
@@ -192,8 +249,14 @@ class PetSettings(QDialog):
         if box.clickedButton() is not confirm:
             return
         try:
-            archive = location.move_to(folder)
-        except store.DataError as exc:
+            if existing:
+                location.connect(folder, existing[0])
+                completion().refreshed.emit()
+                self.placement.cat._refresh_badge()
+                archive = None
+            else:
+                archive = location.move_to(folder)
+        except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "未切换存储位置", str(exc))
         else:
             if archive:
@@ -308,14 +371,18 @@ class BackupDialog(QDialog):
             offline = backup.custom and not backup.custom.is_dir()
         except OSError:
             offline = True
-        self.info.setText("独立备份目录不可用，请重新连接设备或选择其他位置。" if offline else backup.warning or (
+        self.info.setText("独立备份目录不可用，请重新连接设备或选择其他位置。" if offline else backup.warning or backup.device_warning or (
             "本地与独立目录各保留 5 个自动版本，手动和恢复前备份长期保留。"
             if backup.custom else "本地保留最近 5 次保存前的版本。可另选目录，多存一份自动备份。"))
         self.versions.clear()
         self.restore.setEnabled(False)
         for stamp, path in backup.history():
             name = path.name
-            if name.startswith("manual-"):
+            if name.startswith("conflict-"):
+                kind = "冲突归档"
+            elif name.startswith("device-"):
+                kind = "设备版本 · " + name[7:13]
+            elif name.startswith("manual-"):
                 kind = "手动备份"
             elif name.startswith("before-"):
                 kind = "恢复前镜像" if name.startswith("before-mirror-") else "恢复前备份"

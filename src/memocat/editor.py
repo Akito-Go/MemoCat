@@ -21,7 +21,7 @@ from .style import EDITOR_STYLE, DELETE_STYLE, ChoiceBox, ReminderEdit, Segments
 from .stationery import icon, sticker, peeking_cat, empty_state
 from .reminders import item_menu
 from .timing import Reading, matches_time, read_time
-from .store import DataError, lock, find_item, log, pin_key, read_doc, set_done, toggle_pin, write_doc
+from .store import Conflict, DataError, lock, find_item, log, pin_key, read_doc, set_done, toggle_pin, write_doc
 
 
 def guard_data(action):
@@ -468,11 +468,7 @@ class EditorWindow(QWidget):
     @guard_data
     def _add(self):
         dlg = ItemDialog(read_doc()["cats"], None)
-        if dlg.exec_() == QDialog.Accepted:
-            with lock:
-                doc = read_doc()
-                dlg.apply(doc)
-                write_doc(doc)
+        if self._save_dialog(dlg):
             completion().added.emit()
             self.refresh()
 
@@ -483,19 +479,27 @@ class EditorWindow(QWidget):
         if item is None:
             return
         dlg = ItemDialog(doc["cats"], item)
-        if dlg.exec_() == QDialog.Accepted:
-            # 对话框打开时提醒和网页仍可写盘，按最新记录应用表单。
-            with lock:
-                doc = read_doc()
-                dlg.edit_item = find_item(doc, iid)
-                if dlg.edit_item is None:
-                    raise DataError("该备忘已被删除，未保存修改。")
-                if any(item.get(key) != dlg.edit_item.get(key) for key in
-                       ("title", "note", "cat", "urgency", "remindAt")):
-                    raise DataError("该备忘已在其他窗口更新，请重新打开后编辑。")
-                dlg.apply(doc)
-                write_doc(doc)
+        if self._save_dialog(dlg, item):
             completion().refreshed.emit()
+
+    def _save_dialog(self, dlg, original=None):
+        while dlg.exec_() == QDialog.Accepted:
+            try:
+                with lock:
+                    doc = read_doc()
+                    if original is not None:
+                        # 提醒状态和置顶可独立变化，只核对表单编辑的内容。
+                        latest = find_item(doc, original["id"])
+                        if latest is None or any(original.get(k) != latest.get(k) for k in
+                                                 ("created", "title", "note", "cat", "urgency", "remindAt")):
+                            raise Conflict("这条备忘已改变或删除，请复制草稿后重新打开。")
+                        dlg.edit_item = latest
+                    dlg.apply(doc)
+                    write_doc(doc)
+                return True
+            except Conflict as exc:
+                QMessageBox.warning(self, "未保存，草稿已保留", str(exc))
+        return False
 
     def _refresh_if_visible(self):
         if self.isVisible():
@@ -515,11 +519,17 @@ class EditorWindow(QWidget):
             self.refresh()
 
     @guard_data
-    def _del(self, iid, title):
+    def _del(self, iid, title, shown=None):
         """删除前确认，默认取消。"""
+        original = shown if shown is not None else find_item(read_doc(), iid)
+        if original is None:
+            return
         if confirm_discard(self, "删除备忘", "确定删除「%s」？" % title[:30], "删除", "取消"):
             with lock:
                 doc = read_doc()
+                if find_item(doc, iid) != original:
+                    self.refresh()
+                    raise Conflict("这条备忘已更新，未删除。请核对后重试。")
                 doc["items"] = [x for x in doc["items"] if x.get("id") != iid]
                 write_doc(doc)
             completion().refreshed.emit()
@@ -666,7 +676,7 @@ class EditorWindow(QWidget):
             btn("取消置顶" if pinned else "置顶", "取消置顶" if pinned else "置顶",
                 lambda _, i=iid: self._toggle_pin(i), "pin")
             btn("删除", "删除这条备忘",
-                lambda _, i=iid, t=str(it.get("title", "")): self._del(i, t), "delete")
+                lambda _, i=iid, row=it: self._del(i, str(row.get("title", "")), row), "delete")
             self.list_lay.addWidget(row)
         self.list_lay.addStretch(1)
 
