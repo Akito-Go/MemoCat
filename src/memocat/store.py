@@ -200,6 +200,12 @@ def _write(d):
     except OSError:
         log("backup rotate failed")
     os.replace(tmp, DATA)
+    sync_copies(encoded)
+
+
+def sync_copies(encoded):
+    from . import backup
+    backup.automatic(encoded)
     # 镜像不可用时，已保存的主文件仍然有效。
     try:
         with open(MIRROR_PATH, "wb") as f:

@@ -54,9 +54,17 @@ class DesktopTests(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
         self.panel = panel.PanelWidget()
-        self.cat = widget.BallWidget(self.panel)
         self.addCleanup(self.panel.close)
-        self.addCleanup(self.cat.close)
+        self.addCleanup(self.panel.quick.removeEventFilter, self.panel)
+        self.cat = self.create_cat()
+
+    def create_cat(self):
+        cat = widget.BallWidget(self.panel)
+        # 回收 Qt 对象前先解除跨窗口过滤器，避免销毁事件回调已释放的 Python 对象。
+        self.addCleanup(cat.close)
+        self.addCleanup(self.panel.removeEventFilter, cat.head_note)
+        self.addCleanup(cat.removeEventFilter, cat.head_note)
+        return cat
 
     def test_startup_skips_animation_sequences(self):
         # 独立进程，避免其他测试已访问 FRAMES 导致误判。
@@ -857,8 +865,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         QTest.mouseRelease(self.cat, Qt.LeftButton, pos=center)
         settings.sync()
         self.assertTrue(settings.contains("catPosition"))
-        other = widget.BallWidget(self.panel)
-        self.addCleanup(other.close)
+        other = self.create_cat()
         Placement(other, QSettings(path, QSettings.IniFormat))
         self.assertEqual(other.pos(), target)
         self.cat.move(-9999, -9999)
@@ -888,6 +895,41 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.assertEqual(restore_point(saved, [primary, second], primary, size),
                          QPoint(1513, 200))
         self.assertEqual(restore_point(["broken"], [primary], primary, size), QPoint(989, 630))
+
+    def test_backup_dialog(self):
+        from PyQt5.QtCore import QSettings
+        from memocat import backup, settings
+        from memocat.placement import Placement
+        store.write_doc({"items": [{"id": "a", "title": "初稿"}]})
+        window = settings.PetSettings(Placement(self.cat, QSettings(
+            str(self.root / "prefs.ini"), QSettings.IniFormat)), self.cat.show)
+        self.addCleanup(window.close)
+        dialog = settings.BackupDialog(window)
+        self.addCleanup(dialog.close)
+        dialog.show()
+        dialog.save.click()
+        manual = next(backup.directory().glob("manual-*.json"))
+        store.write_doc({"items": [{"id": "b", "title": "新版本"}]})
+        dialog.refresh()
+        for index in range(dialog.versions.count()):
+            if dialog.versions.item(index).data(Qt.UserRole) == str(manual):
+                dialog.versions.setCurrentRow(index)
+        self.assertTrue(dialog.restore.isEnabled())
+
+        def choose(confirm):
+            box = self.app.activeModalWidget()
+            if confirm:
+                next(b for b in box.buttons() if b.text() == "确认恢复").click()
+            else:
+                box.defaultButton().click()
+
+        QTimer.singleShot(50, lambda: choose(False))
+        dialog.restore.click()
+        self.assertEqual(store.read_doc()["items"][0]["title"], "新版本")
+        QTimer.singleShot(50, lambda: choose(True))
+        dialog.restore.click()
+        self.assertEqual(store.read_doc()["items"][0]["title"], "初稿")
+        self.assertTrue(list(backup.directory().glob("before-*.json")))
 
     def test_storage_settings(self):
         from PyQt5.QtCore import QSettings
@@ -959,8 +1001,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         QTest.mouseClick(dialog.quiet, Qt.LeftButton)
         dialog.close()
         prefs.sync()
-        other = widget.BallWidget(self.panel)
-        self.addCleanup(other.close)
+        other = self.create_cat()
         restored = PetSettings(Placement(other, QSettings(path, QSettings.IniFormat)), other.show)
         self.addCleanup(restored.close)
         self.assertTrue(other.quiet)

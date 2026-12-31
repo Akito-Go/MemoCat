@@ -8,8 +8,11 @@ build/
 *.log
 memos.json
 memos.json.tmp
+memos.json.tmp-*.tmp
 memos_mirror.json
 memos.json.bak*
 
 .memocat-location.json*
 MemoCat-before-restore-*/
+.memocat-backup.json*
+MemoCat-Backups*/

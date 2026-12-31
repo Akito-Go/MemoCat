@@ -253,3 +253,151 @@ class LocationTests(unittest.TestCase):
             self.location.move_to(self.target)
         self.assertFalse(list(self.target.iterdir()))
         self.assertEqual(Path(store.DATA).read_bytes(), b"damaged")
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        from memocat import backup, location
+        self.backup = backup
+        self.location = location
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.folder = self.root / "独立 备份"
+        self.folder.mkdir()
+        self.main = self.root / "memos.json"
+        self.mirror = self.root / "memos_mirror.json"
+        for context in (patch.object(location, "DEFAULT", self.root),
+                        patch.multiple(backup, custom=None, warning=""),
+                        patch.multiple(store, DATA=str(self.main), MIRROR_PATH=str(self.mirror),
+                                       LOG=str(self.root / "widget.log"), custom_directory=False,
+                                       location_error="")):
+            context.start()
+            self.addCleanup(context.stop)
+        self.save(1)
+
+    def save(self, n):
+        store.write_doc({"items": [{"id": "a", "title": f"备忘{n}", "note": "说明",
+                                    "remindAt": 2000000000000, "done": True}],
+                         "cats": ["工作"], "n": n})
+
+    def test_independent_versions_restart_and_reset(self):
+        b = self.backup
+        other = self.folder / "memos.json"
+        other.write_bytes(b"other")
+        b.configure(self.folder)
+        folder = b.directory()
+        self.assertEqual(folder.parent, self.folder)
+        manual = b.manual()
+        b.custom = None
+        b.load()
+        self.assertEqual(b.directory(), folder)
+        for n in range(2, 10):
+            self.save(n)
+        self.assertEqual(sorted(json.loads(p.read_bytes())["n"] for p in folder.glob("auto-*.json")),
+                         [5, 6, 7, 8, 9])
+        self.assertEqual(len(list(self.root.glob("memos.json.bak*"))), 5)
+        self.assertIn(manual, [p for _, p in b.history()])
+        b.configure(None)
+        b.load()
+        self.assertIsNone(b.custom)
+        self.assertEqual(json.loads(manual.read_bytes())["n"], 1)
+        self.assertEqual(other.read_bytes(), b"other")
+
+    def test_restore_and_undo(self):
+        b = self.backup
+        first = b.manual()
+        self.assertNotEqual(first, b.manual())
+        self.save(2)
+        changed = self.main.read_bytes()
+        undo = b.restore(first, *b.preview(first)[1:])
+        self.assertEqual(undo.read_bytes(), changed)
+        self.assertEqual(store.read_doc()["n"], 1)
+        self.assertEqual(store.read_doc()["cats"], ["工作"])
+        self.assertEqual(self.main.read_bytes(), self.mirror.read_bytes())
+        b.restore(undo, *b.preview(undo)[1:])
+        self.assertEqual(changed, self.main.read_bytes())
+
+    def test_invalid_or_changed_files_block_restore(self):
+        b = self.backup
+        source = b.manual()
+        _, data, original = b.preview(source)
+        self.save(2)
+        current = self.main.read_bytes()
+        with self.assertRaises(store.DataError):
+            b.restore(source, data, original)
+        source.write_bytes(current)
+        with self.assertRaises(store.DataError):
+            b.restore(source, data, current)
+        for content in (b"bad", b"{}", b'{"items":[{}]}', b'{"items":[{"id":"a"},{"id":"a"}]}',
+                        b'{"items":[{"id":"a","remindAt":"invalid"}]}'):
+            source.write_bytes(content)
+            with self.assertRaises(store.DataError):
+                b.preview(source)
+        self.assertEqual(current, self.main.read_bytes())
+
+    def test_corrupt_primary_preserved_on_explicit_recovery(self):
+        b = self.backup
+        prior = b.manual()
+        self.save(2)
+        mirror = self.mirror.read_bytes()
+        self.main.write_bytes(b"damaged")
+        with self.assertRaises(store.DataError):
+            b.manual()
+        saved = b.restore(prior, *b.preview(prior)[1:])
+        self.assertEqual(saved.read_bytes(), b"damaged")
+        self.assertIn(mirror, [f.read_bytes() for f in b.directory().glob("before-mirror-*.json")])
+        self.assertEqual(store.read_doc()["n"], 1)
+
+    def test_offline_backups_and_failed_restore(self):
+        b = self.backup
+        manual = b.manual()
+        b.configure(self.folder)
+        offline = self.root / "offline"
+        b.directory().rename(offline)
+        self.save(2)
+        self.assertTrue(b.warning)
+        self.assertEqual(store.read_doc()["n"], 2)
+        with self.assertRaises(OSError):
+            b.restore(manual, *b.preview(manual)[1:])
+        offline.rename(b.directory())
+        replace = os.replace
+
+        def fail_primary(src, dst):
+            if Path(dst) == self.main:
+                raise OSError("主文件被占用")
+            replace(src, dst)
+
+        with patch("os.replace", side_effect=fail_primary), self.assertRaises(OSError):
+            b.restore(manual, *b.preview(manual)[1:])
+        self.assertTrue(list(b.directory().glob("before-*.json")))
+        self.assertEqual(store.read_doc()["n"], 2)
+        self.assertEqual(self.main.read_bytes(), self.mirror.read_bytes())
+        self.assertFalse(list(self.root.glob("memos.json.tmp-*")))
+
+    def test_failed_backup_write_cleans_temporary_files(self):
+        b = self.backup
+        prior = b.manual()
+        self.save(2)
+        with patch("os.fsync", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            b.restore(prior, *b.preview(prior)[1:])
+        self.assertEqual(list(b.directory().iterdir()), [prior])
+        self.assertEqual(store.read_doc()["n"], 2)
+
+    def test_independent_backup_after_data_move(self):
+        b = self.backup
+        b.configure(self.folder)
+        independent = b.directory()
+        other = self.root / "新路径"
+        other.mkdir()
+        self.location.move_to(other)
+        self.save(3)
+        self.location.load()
+        b.load()
+        self.assertEqual(b.directory(), independent)
+        self.assertEqual(store.read_doc()["n"], 3)
+        self.assertEqual(json.loads(self.main.read_bytes())["n"], 1)
+        old = other / "memos.json.bak1"
+        b.restore(old, *b.preview(old)[1:])
+        self.assertEqual(store.read_doc()["n"], 1)
+        self.assertIn(3, [json.loads(p.read_bytes())["n"] for p in independent.glob("before-*.json")])

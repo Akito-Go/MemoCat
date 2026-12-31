@@ -1,11 +1,14 @@
 """桌面小猫偏好。与位置共用 QSettings，不写入备忘存档。"""
+from datetime import datetime
+from pathlib import Path
+
 from PyQt5.QtCore import QDir, Qt, QUrl
 from PyQt5.QtGui import QCursor, QDesktopServices, QPixmap
 from PyQt5.QtWidgets import (QApplication, QDialog, QFileDialog, QMessageBox, QFrame, QHBoxLayout, QLabel,
-                             QPushButton, QVBoxLayout)
+                             QListWidget, QListWidgetItem, QPushButton, QVBoxLayout)
 
-from . import location, store
-from .editor import make_icon, window_shortcut
+from . import backup, location, store
+from .editor import completion, make_icon, window_shortcut
 from .head import open_head
 from .stationery import sticker
 from .style import EDITOR_STYLE, ReminderSwitch, Segments, menu_icon
@@ -96,7 +99,10 @@ class PetSettings(QDialog):
         title.addWidget(QLabel("备忘存储位置", objectName="section"))
         title.addStretch()
         self.storage_state = QLabel(objectName="hint")
-        title.addWidget(self.storage_state)
+        title.insertWidget(1, self.storage_state)
+        self.backups = QPushButton("备份与恢复")
+        self.backups.clicked.connect(self.open_backups)
+        title.addWidget(self.backups)
         layout.addLayout(title)
         self.path_label = QLabel(objectName="hint")
         self.path_label.setTextFormat(Qt.PlainText)
@@ -150,6 +156,12 @@ class PetSettings(QDialog):
             text, Qt.ElideMiddle, self.width() - 86))
         self.restore_folder.setEnabled(store.custom_directory and not store.location_error)
         self.change_folder.setEnabled(not store.location_error)
+
+    def open_backups(self):
+        dialog = BackupDialog(self)
+        dialog.exec_()
+        dialog.deleteLater()
+        self.refresh_directory()
 
     def open_directory(self):
         directory = location.current()
@@ -217,3 +229,182 @@ class PetSettings(QDialog):
             cat.move(screen.availableGeometry().center() - cat.rect().center())
             self.placement.remember()
             self.reveal()
+
+
+class BackupDialog(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("备份与恢复")
+        self.setStyleSheet(EDITOR_STYLE + """
+            QListWidget {background:#FFFDFA; border:1px solid #E6CFB9; border-radius:10px;
+                         padding:4px; outline:none; color:#50301F;}
+            QListWidget::item {padding:9px; border-radius:6px;}
+            QListWidget::item:selected {background:#FBE3CB; color:#722F10;}
+            QLabel#hint {font-size:12px; color:#80634E;}
+        """)
+        self.setMinimumWidth(452)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 16, 20, 18)
+        root.setSpacing(10)
+        heading = QHBoxLayout()
+        heading.addWidget(sticker("paw", 22, "#F67D5D"))
+        label = QLabel("备份与恢复")
+        label.setStyleSheet("font-size:20px; font-weight:bold; color:#442312;")
+        heading.addWidget(label)
+        heading.addStretch()
+        self.save = QPushButton("立即备份", objectName="primary")
+        self.save.clicked.connect(self.create_backup)
+        heading.addWidget(self.save)
+        root.addLayout(heading)
+        self.path = QLabel(objectName="hint")
+        self.path.setTextFormat(Qt.PlainText)
+        root.addWidget(self.path)
+        controls = QHBoxLayout()
+        self.open = QPushButton("打开目录")
+        self.open.clicked.connect(self.open_folder)
+        change = QPushButton("选择独立目录")
+        change.clicked.connect(self.select_folder)
+        self.reset = QPushButton("恢复默认")
+        self.reset.setToolTip("停止独立备份，旧文件保留在原处")
+        self.reset.clicked.connect(lambda: self.configure(None))
+        for button in (self.open, change, self.reset):
+            controls.addWidget(button)
+        root.addLayout(controls)
+        self.info = QLabel(objectName="hint")
+        self.info.setWordWrap(True)
+        self.info.setTextFormat(Qt.PlainText)
+        root.addWidget(self.info)
+        root.addWidget(QLabel("历史版本", objectName="section"))
+        self.versions = QListWidget()
+        self.versions.setMinimumHeight(150)
+        self.versions.setAccessibleName("备份历史版本")
+        root.addWidget(self.versions)
+        row = QHBoxLayout()
+        browse = QPushButton("选择文件…")
+        browse.clicked.connect(self.browse)
+        row.addWidget(browse)
+        row.addStretch()
+        close = QPushButton("关闭")
+        close.clicked.connect(self.reject)
+        row.addWidget(close)
+        self.restore = QPushButton("恢复所选版本", objectName="primary")
+        self.restore.clicked.connect(self.restore_selected)
+        self.versions.currentRowChanged.connect(lambda row: self.restore.setEnabled(row >= 0))
+        row.addWidget(self.restore)
+        root.addLayout(row)
+        window_shortcut(self, "Ctrl+W", self.reject)
+        for button in self.findChildren(QPushButton):
+            button.setCursor(Qt.PointingHandCursor)
+            button.setAutoDefault(False)
+        self.refresh()
+
+    def refresh(self):
+        folder = backup.directory()
+        path = QDir.toNativeSeparators(str(folder))
+        self.path.setToolTip(path)
+        self.path.setText(self.path.fontMetrics().elidedText(path, Qt.ElideMiddle, 406))
+        self.reset.setEnabled(bool(backup.custom or backup.warning))
+        try:
+            offline = backup.custom and not backup.custom.is_dir()
+        except OSError:
+            offline = True
+        self.info.setText("独立备份目录不可用，请重新连接设备或选择其他位置。" if offline else backup.warning or (
+            "本地与独立目录各保留 5 个自动版本，手动和恢复前备份长期保留。"
+            if backup.custom else "本地保留最近 5 次保存前的版本。可另选目录，多存一份自动备份。"))
+        self.versions.clear()
+        self.restore.setEnabled(False)
+        for stamp, path in backup.history():
+            name = path.name
+            if name.startswith("manual-"):
+                kind = "手动备份"
+            elif name.startswith("before-"):
+                kind = "恢复前镜像" if name.startswith("before-mirror-") else "恢复前备份"
+            elif name.startswith("auto-"):
+                kind = "独立备份"
+            elif name == location.MIRROR:
+                kind = "同步镜像"
+            else:
+                kind = "本地备份 " + name[-1]
+            try:
+                date = datetime.fromtimestamp(stamp).strftime("%Y-%m-%d   %H:%M:%S")
+            except (OSError, OverflowError, ValueError):
+                date = "时间未知"
+            item = QListWidgetItem(f"{date}      {kind}")
+            item.setData(Qt.UserRole, str(path))
+            item.setData(Qt.UserRole + 1, stamp)
+            item.setToolTip(str(path))
+            self.versions.addItem(item)
+        if not self.versions.count():
+            empty = QListWidgetItem("暂无历史版本，点击「立即备份」保存当前备忘。")
+            empty.setFlags(Qt.NoItemFlags)
+            self.versions.addItem(empty)
+
+    def open_folder(self):
+        folder = backup.directory()
+        try:
+            if backup.custom is None:
+                folder.mkdir(exist_ok=True)
+            if folder.is_dir() and QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
+                return
+        except OSError:
+            pass
+        QMessageBox.warning(self, "打开目录", "无法打开备份目录，请检查连接和权限。")
+
+    def select_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "选择独立备份位置（自动新建专用子目录）")
+        if folder:
+            self.configure(folder)
+
+    def configure(self, folder):
+        try:
+            backup.configure(folder)
+        except (OSError, ValueError, RuntimeError):
+            QMessageBox.warning(self, "未更改备份目录", "请检查所选位置和默认目录的写入权限。")
+        self.refresh()
+
+    def create_backup(self):
+        try:
+            path = backup.manual()
+        except OSError as exc:
+            QMessageBox.warning(self, "备份未完成", str(exc))
+            return
+        self.refresh()
+        self.info.setText("已备份：" + path.name)
+
+    def browse(self):
+        path, _ = QFileDialog.getOpenFileName(self, "选择备忘备份", str(backup.directory()),
+                                             "备忘备份 (*.json *.bak1 *.bak2 *.bak3 *.bak4 *.bak5)")
+        if path:
+            self.recover(Path(path))
+
+    def restore_selected(self):
+        item = self.versions.currentItem()
+        if item and item.data(Qt.UserRole):
+            self.recover(Path(item.data(Qt.UserRole)), item.data(Qt.UserRole + 1))
+
+    def recover(self, path, stamp=None):
+        try:
+            doc, selected, original = backup.preview(path)
+            if stamp is not None and path.stat().st_mtime != stamp:
+                self.refresh()
+                raise store.DataError("此版本已轮换，请从刷新后的列表重新选择。")
+            box = QMessageBox(self)
+            box.setWindowTitle("恢复备忘")
+            box.setTextFormat(Qt.PlainText)
+            box.setText(f"用所选版本的 {len(doc['items'])} 条备忘替换当前列表？")
+            box.setInformativeText(f"{path.name}\n\n将先备份现有主文件。恢复会替换全部备忘、分类和提醒，不会合并。")
+            confirm = box.addButton("确认恢复", QMessageBox.DestructiveRole)
+            cancel = box.addButton("取消", QMessageBox.RejectRole)
+            box.setDefaultButton(cancel)
+            box.setEscapeButton(cancel)
+            box.exec_()
+            if box.clickedButton() is not confirm:
+                return
+            saved = backup.restore(path, selected, original)
+        except OSError as exc:
+            QMessageBox.warning(self, "未恢复备忘", str(exc))
+            return
+        completion().refreshed.emit()
+        self.parent().placement.cat._refresh_badge()
+        self.refresh()
+        self.info.setText("已恢复。原文件已存为 " + saved.name if saved else "已恢复备忘。")

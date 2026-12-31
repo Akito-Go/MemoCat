@@ -81,8 +81,11 @@ def _save_record(directory, original):
     if directory == DEFAULT:
         target.unlink()
         return
-    data = {"directory": str(directory), "original": original}
-    pending = tempfile.NamedTemporaryFile(dir=DEFAULT, delete=False, prefix=POINTER)
+    save_config(target, {"directory": str(directory), "original": original})
+
+
+def save_config(target, data):
+    pending = tempfile.NamedTemporaryFile(dir=DEFAULT, delete=False, prefix=target.name)
     try:
         with pending as f:
             f.write(json.dumps(data).encode())
