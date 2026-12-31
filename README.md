@@ -107,7 +107,7 @@ python widget.py
 
 ## 打包
 
-`dist/` 只放构建产物，不进 git。Windows 生成 `猫咪备忘录.exe`，macOS 生成 `猫咪备忘录.dmg`。交付前将 `assets/使用说明.txt` 复制到 `dist/`。`build/` 是打包中间目录，也可以删，下次打包会再生。
+`dist/` 只放构建产物，不进 git。Windows 生成 `猫咪备忘录.exe`，macOS 生成 `猫咪备忘录.dmg`。交付前将 `assets/使用说明.txt` 复制到 `dist/`。Mac 打包会校验应用签名和 DMG，成功替换安装包后自动清理本次中间文件。失败时保留原安装包和本次 `build/mac-*` 目录，具体路径见终端输出。
 
 ### 在 Mac 上生成 Windows x64 EXE
 

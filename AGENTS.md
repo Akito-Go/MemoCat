@@ -85,7 +85,7 @@ assets/web/index.html
 `src/memocat/head.py` 按 360 × 343 的设计稿绘制三花猫。`_face()` 缓存底图和耳朵姿态，动耳只重绘耳根以上的局部。`_eye()` 绘制眼睑和随视线移动的瞳孔、高光。睁眼和半闭眼保留双点高光，自然闭眼为下弯弧线，开心闭眼为上扬弧线。闭眼时应露出连续毛斑和腮红，避免用纯色椭圆遮盖眼区。
 
 - 桌面猫用 `expression()` 渲染眨眼和互动。编辑器、弹窗和托盘用 `open_head()` 取睁眼帧。
-- `scripts/build_exe.py` 和 `scripts/build_mac.py` 分别从 `head_image()` 生成 `build/app.ico` 和 `build/AppIcon.icns`。修改仓库里的静态图标不会改变已打包的程序。
+- `scripts/build_exe.py` 和 `scripts/build_mac.py` 分别从 `head_image()` 生成 `build/app.ico` 和 `build/mac-*/AppIcon.icns`。修改仓库里的静态图标不会改变已打包的程序。
 - 修改猫头后，核对四种表情的耳根、脸颊、下巴和眼区外像素，并检查桌面小尺寸、编辑器、弹窗与托盘。
 
 同步 README 和完整源码包的图标时，在项目根目录安装 PyQt5、Pillow 后执行以下命令。两份静态文件都从程序的睁眼帧导出。
@@ -113,7 +113,7 @@ python scripts/render_previews.py
 
 产品名跟安装包一致：`猫咪备忘录.exe`、`猫咪备忘录.dmg`，磁盘映像里是 `猫咪备忘录.app`。包标识是 `com.memocat.desktop`。
 
-`build/` 只放 PyInstaller 的中间文件和图标缓存，可以删，下次打包会再生。交付前将 `assets/使用说明.txt` 复制到 `dist/`。完整包脚本直接读取同一份原稿和 `dist/` 下的 exe。新增源码或资源目录时，核对 `scripts/make_release_zip.py` 的收集范围。
+Mac 打包使用独立的 `build/mac-*` 目录。应用签名和 DMG 校验通过并发布成功后只清理本次目录，失败时按控制台输出的路径排查。不要连带删除其他构建或 Windows 试打包文件。交付前将 `assets/使用说明.txt` 复制到 `dist/`。完整包脚本直接读取同一份原稿和 `dist/` 下的 exe。新增源码或资源目录时，核对 `scripts/make_release_zip.py` 的收集范围。
 
 从 Mac 构建 Windows x64 包时，启动 Docker Desktop 后执行 `python3 scripts/build_windows.py`。输入包含本地未提交改动，先核对 Git 状态。仅测试打包时用 `--output build/windows-check`。脚本在临时目录中运行 Windows 版 `scripts/build_exe.py --wine`，用英文名避开 Wine 的中文路径问题，发布时恢复中文名。工具镜像由 `scripts/Dockerfile.windows` 和脚本内的依赖版本确定。不要把仓库、用户数据或凭据挂进容器。
 

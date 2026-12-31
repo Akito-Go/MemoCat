@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
@@ -17,7 +18,7 @@ PY = sys.executable
 APP_NAME = "猫咪备忘录"
 
 
-def make_icns():
+def make_icns(work):
     """直接使用桌面猫的睁眼帧，避免旧图标和桌面形象不一致。"""
     from PyQt5.QtCore import Qt
     from PyQt5.QtGui import QImage, QPainter
@@ -33,9 +34,7 @@ def make_icns():
     painter.drawImage(0, (side - head.height()) // 2, head)
     painter.end()
 
-    iconset = os.path.join(ROOT, "build", "AppIcon.iconset")
-    if os.path.isdir(iconset):
-        shutil.rmtree(iconset)
+    iconset = os.path.join(work, "AppIcon.iconset")
     os.makedirs(iconset)
     specs = [
         (16, "icon_16x16.png"),
@@ -50,29 +49,27 @@ def make_icns():
         (1024, "icon_512x512@2x.png"),
     ]
     for size, name in specs:
-        canvas.scaledToWidth(size, Qt.SmoothTransformation).save(os.path.join(iconset, name))
-    icns = os.path.join(ROOT, "build", "AppIcon.icns")
+        if not canvas.scaledToWidth(size, Qt.SmoothTransformation).save(os.path.join(iconset, name)):
+            sys.exit(f"图标写入失败：{name}")
+    icns = os.path.join(work, "AppIcon.icns")
     r = subprocess.run(["iconutil", "-c", "icns", iconset, "-o", icns])
     if r.returncode != 0 or not os.path.exists(icns):
-        print("图标生成失败，继续打包（无自定义图标）")
-        return ""
+        sys.exit("图标生成失败")
     print("图标:", icns)
     return icns
 
 
-def build_app(icns):
-    app_dist = os.path.join(ROOT, "build", "mac-app")
-    if os.path.isdir(app_dist):
-        shutil.rmtree(app_dist)
+def build_app(work, icns):
+    app_dist = os.path.join(work, "mac-app")
     html = os.path.join(ROOT, "assets", "web", "index.html")
     cmd = [
         PY, "-m", "PyInstaller",
         "--windowed", "--noconfirm", "--clean",
-        "--name", APP_NAME,
+        "--icon", icns, "--name", APP_NAME,
         "--osx-bundle-identifier", "com.memocat.desktop",
         "--distpath", app_dist,
-        "--workpath", os.path.join(ROOT, "build", "mac-work"),
-        "--specpath", os.path.join(ROOT, "build"),
+        "--workpath", os.path.join(work, "mac-work"),
+        "--specpath", work,
         "--paths", SRC,
         "--add-data", html + os.pathsep + ".",
         "--add-data", os.path.join(SRC, "memocat", "assets") + os.pathsep + "memocat/assets",
@@ -80,32 +77,28 @@ def build_app(icns):
         "--exclude-module", "memocat.art.animations",  # 桌面版只使用猫头和静态图标
         os.path.join(ROOT, "widget.py"),
     ]
-    if icns:
-        cmd[5:5] = ["--icon", icns]
     print(">>", " ".join(cmd))
     r = subprocess.run(cmd, cwd=ROOT)
     if r.returncode != 0:
         sys.exit("打包失败")
     app = os.path.join(app_dist, APP_NAME + ".app")
-    assert os.path.isdir(app), app
+    if not os.path.isdir(app):
+        sys.exit(f"未生成应用：{app}")
     return app
 
 
-def make_dmg(app):
-    stage = os.path.join(ROOT, "build", "dmg-stage")
-    if os.path.isdir(stage):
-        shutil.rmtree(stage)
+def make_dmg(work, app):
+    stage = os.path.join(work, "dmg-stage")
     os.makedirs(stage)
     staged_app = os.path.join(stage, APP_NAME + ".app")
     shutil.copytree(app, staged_app, symlinks=True)
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", staged_app], check=True)
     applications = os.path.join(stage, "Applications")
-    if os.path.lexists(applications):
-        os.remove(applications)
     os.symlink("/Applications", applications)
 
     os.makedirs(os.path.join(ROOT, "dist"), exist_ok=True)
     dmg = os.path.join(ROOT, "dist", APP_NAME + ".dmg")
-    pending = os.path.join(ROOT, "build", APP_NAME + ".dmg")
+    pending = os.path.join(work, APP_NAME + ".dmg")
     cmd = [
         "hdiutil", "create",
         "-volname", APP_NAME,
@@ -117,12 +110,32 @@ def make_dmg(app):
     r = subprocess.run(cmd)
     if r.returncode != 0:
         sys.exit("DMG 生成失败")
+    subprocess.run(["hdiutil", "verify", pending], check=True)
     os.replace(pending, dmg)
-    print("打包完成:", dmg, "%.1f MB" % (os.path.getsize(dmg) / 1048576))
     return dmg
+
+
+def main():
+    # 独立目录防止清理到旧失败现场、并行构建或 Windows 试打包产物。
+    build = os.path.join(ROOT, "build")
+    os.makedirs(build, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="mac-", dir=build)
+    print("本次构建目录（失败时保留）:", work, flush=True)
+    app = build_app(work, make_icns(work))
+    dmg = make_dmg(work, app)
+    try:
+        shutil.rmtree(work)
+    except OSError as exc:
+        print(f"安装包已生成，中间文件清理未完成：{exc}", file=sys.stderr)
+    else:
+        try:
+            os.rmdir(build)  # 仅空目录可删除
+        except OSError:
+            pass
+    print("打包完成:", dmg, "%.1f MB" % (os.path.getsize(dmg) / 1048576))
 
 
 if __name__ == "__main__":
     if sys.platform != "darwin":
         sys.exit("这个脚本只在 macOS 上生成 DMG")
-    make_dmg(build_app(make_icns()))
+    main()
