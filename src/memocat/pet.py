@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
 """桌面宠物小猫：动画调度、绘制、拖拽与右键菜单。"""
 import math
+import os
 import random
+import sys
 import time
 
 from PyQt5.QtCore import Qt, QTimer, QPoint, QPointF, QRectF
-from PyQt5.QtGui import QColor, QPainter, QFont, QPen, QPainterPath
+from PyQt5.QtGui import QColor, QPainter, QFont, QPen, QPainterPath, QPixmap
 from PyQt5.QtWidgets import QApplication, QWidget, QMenu
 
 from .art import (
@@ -14,12 +16,24 @@ from .art import (
     _HOVER_MP4, _LICK_FRAMES, _CRY_FRAMES, _LAUGH_FRAMES,
     _YAWN_FRAMES, _YARN_FRAMES, _EAT_FRAMES, _NAP_FRAMES, _SIT_MP4,
 )
+from .art.cute_head import _CUTE_HEAD
 from .config import CAT_W, CAT_H
 from .draw import (
     draw_pixels, draw_sprite, FOOD_SPRITES, FOOD_PX, _SP_HEART, PAL_HEART,
 )
 from .editor import open_editor
 from .store import read_doc
+
+
+def _asset_path(name):
+    """定位打包内 / 源码目录下的资源文件。"""
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        cand = os.path.join(bundle, "memocat", "assets", name)
+        if os.path.exists(cand):
+            return cand
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "assets", name)
 
 
 class BallWidget(QWidget):
@@ -55,6 +69,17 @@ class BallWidget(QWidget):
         self._msg_until = 0.0
         self._act_start = 0.0       # 当前小动作（转圈等）起始时刻
         self._stroll_dir = 0        # 闲逛方向：0=未闲逛 ±1=沿桌面左右走
+        self._stroll_paused = False  # 闲逛暂停态（保留方向，回坐姿做随机动作）
+        self._head_mode = True       # 【大头模式】动作封存，只显示猫头
+        for _i, _f in enumerate(self._head_frames()):
+            FRAMES["head_%d" % _i] = _f
+        # 大头模式贴图：平滑卡通猫头（替代像素帧）
+        self._head_pix = QPixmap(_asset_path("head_calico.png"))
+        # 大头模式眨眼：眼区坐标（按贴图实测硬编码）+ 眼皮色 + 眨眼时间轴
+        self._head_eyes = [(0.09, 0.295, 0.455, 0.843), (0.54, 0.295, 0.908, 0.843)]
+        self._head_lid = self._sample_lid_color()
+        self._blink_t0 = None
+        self._next_blink = time.time() + random.uniform(2.0, 5.0)
 
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._tick)
@@ -67,6 +92,35 @@ class BallWidget(QWidget):
         self._act_timer.timeout.connect(self._schedule_act)
         self._schedule_blink()
         self._schedule_act()
+
+    # ---------------- 大头模式眨眼
+    def _sample_lid_color(self):
+        """采样左眼圈上部的奶油色，作为眨眼眼皮颜色（盖住瞳孔）"""
+        if self._head_pix.isNull():
+            return QColor(250, 244, 220)
+        img = self._head_pix.toImage()
+        w, h = img.width(), img.height()
+        c = img.pixelColor(int(w * 0.27), int(h * 0.32))
+        if c.alpha() > 200 and c.red() > 200:
+            return QColor(c)
+        return QColor(250, 244, 220)
+
+    def _blink_frac(self):
+        """当前眨眼进度 0~1（0=睁眼），返回 None 表示不在眨眼"""
+        now = time.time()
+        if self._blink_t0 is None:
+            if now >= self._next_blink:
+                self._blink_t0 = now
+            else:
+                return None
+        bt = now - self._blink_t0
+        DUR = 0.30
+        if bt >= DUR:
+            self._blink_t0 = None
+            self._next_blink = now + random.uniform(2.0, 5.5)
+            return None
+        half = DUR / 2
+        return bt / half if bt < half else (DUR - bt) / half
 
     # ---------------- 行为调度
     def _schedule_blink(self):
@@ -116,14 +170,18 @@ class BallWidget(QWidget):
         """无人理睬 75 秒后趴下打盹；otherwise 大部分时间安静坐着，
         偶尔做点符合"桌面小猫"气质的动作：
         歪头/哈欠/舔爪/玩毛线球/吃饭/趴下休息/开怀大笑/委屈哭泣（伸懒腰、洗脸已删）"""
+        if self._head_mode:
+            # 头像模式：不调度任何动作（打盹/闲逛/小动作全封）
+            self._act_timer.stop()
+            return
         if time.time() - self._last_active > 75:
-            if self._stroll_dir:
-                return                             # 闲逛中不打断（不限时长）
+            if self._stroll_dir and not self._stroll_paused:
+                return                             # 走动中不打断（不限时长）
             if self.state != "sleep":
                 if random.random() < 0.5:
                     self.state = "sleep"
-                else:
-                    self._start_stroll()           # 与打盹各 50%
+                elif not self._stroll_dir:
+                    self._start_stroll()           # 与打盹各 50%（暂停态不重开）
                 self.update()
             return
         if self.state in ACTS:
@@ -163,9 +221,12 @@ class BallWidget(QWidget):
 
     def _start_stroll(self):
         """单击触发：沿桌面左右闲逛（不限时长，走到屏幕边缘掉头）"""
+        if self._head_mode:
+            return                             # 头像模式不闲逛
         if self._stroll_dir:
             return
         self._act_timer.stop()
+        self._stroll_paused = False
         self._stroll_dir = random.choice((-1, 1))
         self.state = "stroll"
         self._msg = "出去溜达~"
@@ -175,6 +236,7 @@ class BallWidget(QWidget):
     def _stop_stroll(self):
         """停止闲逛：原地坐好，恢复动作调度"""
         self._stroll_dir = 0
+        self._stroll_paused = False
         if self.state == "stroll":
             self.state = "sit"
         self._last_active = time.time()
@@ -191,7 +253,12 @@ class BallWidget(QWidget):
 
     def _tick(self):
         self._t += 0.30 if self.hovered else 0.14
-        if self._stroll_dir and not self.dragging:
+        if self._head_mode and self._stroll_dir:
+            # 头像模式：清掉残留闲逛状态
+            self._stroll_dir = 0
+            self._stroll_paused = False
+            self.state = "sit"
+        if self._stroll_dir and not self.dragging and not self._stroll_paused:
             # 沿桌面横移（约 60px/s），到屏幕边缘掉头反向
             scr = QApplication.primaryScreen().availableGeometry()
             nx = self.x() + self._stroll_dir * 2
@@ -216,18 +283,47 @@ class BallWidget(QWidget):
         self.update()
 
     # ---------------- 像素小猫渲染
+    def _head_frames(self):
+        """大头模式：Q版可爱猫头（cute_head，手工像素画，正面朝屏幕），
+        等比缩到 62% 居中，静止单帧——没有任何动作"""
+        seq = []
+        for g in (_CUTE_HEAD,):
+            rows, cols = len(g), max(len(r) for r in g)
+            scale = min(CH / rows, CW / cols) * 0.62   # 缩小：约六成大小
+            nr, nc = max(1, round(rows * scale)), max(1, round(cols * scale))
+            out = []
+            for gy in range(nr):
+                sy = min(rows - 1, gy * rows // nr)
+                line = g[sy].ljust(cols, ".")
+                out.append("".join(line[min(cols - 1, gx * cols // nc)] for gx in range(nc)))
+            pad_x = (CW - nc) // 2
+            pad_y = (CH - nr) // 2               # 垂直居中
+            canvas = [["."] * CW for _ in range(CH)]
+            for y, r in enumerate(out):
+                for x, c2 in enumerate(r):
+                    canvas[y + pad_y][x + pad_x] = c2
+            seq.append(["".join(r) for r in canvas])
+        return seq
+
     def _pick_frame(self):
         """返回 (帧名, 是否水平镜像)"""
+        if self._head_mode:
+            # 大头模式：固定正面猫头单帧，完全静止
+            return "head_0", False
         t = self._t
         if self.dragging:
             # 挣扎：绿幕 MP4 蹬腿帧序列（12fps 循环）
             idx = int(time.time() * 12.0) % len(_STRUGGLE_FRAMES)
             return "struggle_%d" % idx, False
         if self._stroll_dir:
-            # 闲逛：按方向选帧集（向左/向右分开取样，零运行时翻转）
-            seq = _STROLL_FRAMES_L if self._stroll_dir < 0 else _STROLL_FRAMES_R
-            idx = int(time.time() * 12.0) % len(seq)
-            return ("strollL_%d" if self._stroll_dir < 0 else "strollR_%d") % idx, False
+            # 闲逛走动中：按方向选帧集（向左/向右分开取样，零运行时翻转）
+            # 暂停态不进此分支——回正常状态（安静坐+随机动作），保留方向待恢复
+            if self._stroll_paused:
+                pass
+            else:
+                seq = _STROLL_FRAMES_L if self._stroll_dir < 0 else _STROLL_FRAMES_R
+                idx = int(time.time() * 12.0) % len(seq)
+                return ("strollL_%d" if self._stroll_dir < 0 else "strollR_%d") % idx, False
         if self.hovered:
             # 悬停待机：绿幕 MP4 坐姿帧序列
             idx = int(time.time() * 12.0) % len(_HOVER_MP4)
@@ -270,35 +366,72 @@ class BallWidget(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         w, h = self.width(), self.height()
-        fname, flip = self._pick_frame()
-        frame = FRAMES[fname]                # 帧名 -> 像素矩阵（切勿传名字本身）
-        fw, fh = CW * _PX, CH * _PX          # 100 x 92
         t = self._t
 
-        # 呼吸/走路/挣扎/转圈 的整体位移
-        oy = h - fh - 3
-        ox = (w - fw) // 2
-        if False and self.dragging:
-            # 挣扎位移已停用（MP4 帧序列自带蹬腿抖动）
-            pass
-        elif False and self.state == "yawn":
-            # 仰头位移已停用（MP4 帧序列自带动作）
-            pass
-        elif self.state == "chase":
-            # 追尾巴：小圈转 + 蹦跳
-            el = time.time() - self._act_start
-            ox += 6.0 * math.sin(el * 7.0)
-            oy -= 2.0 * abs(math.sin(el * 7.0))
-        elif False and self.state == "eat":
-            # 吃东西低头位移已停用（MP4 帧序列自带动作）
-            pass
-        elif self.state == "sit":
-            # 安静坐位移已停用（MP4 帧序列自带呼吸摆尾）
-            pass
+        if self._head_mode and not self._head_pix.isNull():
+            # 大头模式：直接贴平滑卡通猫头图（无任何动作）
+            pm = self._head_pix
+            fw = int(w * 0.50)
+            fh = int(fw * pm.height() / pm.width())
+            ox = (w - fw) // 2
+            oy = (h - fh) // 2
+            p.drawPixmap(ox, oy, pm.scaled(fw, fh,
+                        Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            # 眨眼：奶油色眼皮沿眼圈椭圆从上往下盖住瞳孔再睁开，
+            # 闭眼时沿眼睛下缘画一条深棕弧线
+            frac = self._blink_frac()
+            if frac and frac > 0.03 and self._head_eyes:
+                p.setRenderHint(QPainter.Antialiasing)
+                lid = self._head_lid
+                lash = QColor(58, 40, 27)
+                for (fx0, fy0, fx1, fy1) in self._head_eyes:
+                    ex = ox + fx0 * fw
+                    ey = oy + fy0 * fh
+                    ew = (fx1 - fx0) * fw
+                    eh = (fy1 - fy0) * fh
+                    lid_y = ey + frac * eh
+                    p.save()
+                    p.setClipRect(QRectF(0, 0, w, lid_y))
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(lid)
+                    p.drawEllipse(QRectF(ex, ey, ew, eh))
+                    p.restore()
+                    if frac > 0.85:
+                        # 闭眼缝：眼睛下半部的下弯弧线（∪ 形闭眼）
+                        p.setBrush(Qt.NoBrush)
+                        p.setPen(QPen(lash, max(2.0, ew * 0.045)))
+                        p.drawArc(QRectF(ex + ew * 0.12, ey + eh * 0.30,
+                                         ew * 0.76, eh * 0.62),
+                                  0, -180 * 16)
         else:
-            oy += 1.0 * math.sin(t * 1.6)
+            fname, flip = self._pick_frame()
+            frame = FRAMES[fname]                # 帧名 -> 像素矩阵（切勿传名字本身）
+            fw, fh = CW * _PX, CH * _PX          # 100 x 92
 
-        draw_pixels(p, frame, int(ox), int(oy), flip)
+            # 呼吸/走路/挣扎/转圈 的整体位移
+            oy = h - fh - 3
+            ox = (w - fw) // 2
+            if False and self.dragging:
+                # 挣扎位移已停用（MP4 帧序列自带蹬腿抖动）
+                pass
+            elif False and self.state == "yawn":
+                # 仰头位移已停用（MP4 帧序列自带动作）
+                pass
+            elif self.state == "chase":
+                # 追尾巴：小圈转 + 蹦跳
+                el = time.time() - self._act_start
+                ox += 6.0 * math.sin(el * 7.0)
+                oy -= 2.0 * abs(math.sin(el * 7.0))
+            elif False and self.state == "eat":
+                # 吃东西低头位移已停用（MP4 帧序列自带动作）
+                pass
+            elif self.state == "sit":
+                # 安静坐位移已停用（MP4 帧序列自带呼吸摆尾）
+                pass
+            else:
+                oy += 1.0 * math.sin(t * 1.6)
+
+            draw_pixels(p, frame, int(ox), int(oy), flip)
 
         # ---- 挣扎特效：汗滴 + 头顶感叹号
         if self.dragging:
@@ -464,18 +597,22 @@ class BallWidget(QWidget):
         elif self._msg:
             self._msg = ""
 
-        # ---- 紧急待办角标
+        # ---- 紧急待办角标（大头模式时贴在猫头右上角）
         if self._urgent > 0:
+            if self._head_mode and not self._head_pix.isNull():
+                bx, by = ox + fw - 3, oy + 3
+            else:
+                bx, by = w - 12, 12
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(255, 255, 255, 230), 1.6))
             p.setBrush(QColor("#dc2626"))
-            p.drawEllipse(QPointF(w - 12, 12), 9, 9)
+            p.drawEllipse(QPointF(bx, by), 9, 9)
             p.setPen(QColor(255, 255, 255))
             f = QFont()
             f.setBold(True)
             f.setPixelSize(11)
             p.setFont(f)
-            p.drawText(QRectF(w - 23, 1, 22, 22), Qt.AlignCenter, str(self._urgent))
+            p.drawText(QRectF(bx - 11, by - 11, 22, 22), Qt.AlignCenter, str(self._urgent))
 
     # ---------------- 交互
     def enterEvent(self, event):
@@ -486,7 +623,7 @@ class BallWidget(QWidget):
         QTimer.singleShot(120, self._popup)
 
     def _popup(self):
-        if self.underMouse() and not self.dragging and not self._stroll_dir:
+        if self.underMouse() and not self.dragging and not (self._stroll_dir and not self._stroll_paused):
             self.panel.popup_at(self)
 
     def leaveEvent(self, event):
@@ -516,12 +653,31 @@ class BallWidget(QWidget):
     def mouseReleaseEvent(self, event):
         was_drag = self.dragging
         self.dragging = False
+        if not was_drag and event.button() == Qt.LeftButton and self._head_mode:
+            self._msg = "小猫陪你看备忘录~"
+            self._msg_until = time.time() + 2.0
+            self.update()
+            return
         if not was_drag and event.button() == Qt.LeftButton:
-            # 单击：未闲逛 -> 开始闲逛；闲逛中 -> 停止
-            if self._stroll_dir:
-                self._stop_stroll()
-            else:
+            # 单击三态：未闲逛 -> 开始；走动中 -> 暂停（回坐姿做随机动作）；
+            # 暂停中 -> 恢复闲逛（记住方向继续走）
+            if not self._stroll_dir:
                 self._start_stroll()
+            elif self._stroll_paused:
+                self._stroll_paused = False
+                self._act_timer.stop()
+                self.state = "stroll"
+                self._msg = "继续溜达~"
+                self._msg_until = time.time() + 1.5
+                self.update()
+            else:
+                self._stroll_paused = True
+                self.state = "sit"
+                self._last_active = time.time()
+                self._act_timer.start(random.randint(2000, 5000))
+                self._msg = "先歇会儿~"
+                self._msg_until = time.time() + 1.5
+                self.update()
     def mouseDoubleClickEvent(self, event):
         open_editor()
 

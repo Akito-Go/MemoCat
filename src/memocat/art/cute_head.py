@@ -1,0 +1,43 @@
+# -*- coding: utf-8 -*-
+"""黑团子猫头（大头模式专用）：按用户参考图绘制——深色圆团子 +
+奶油色大椭圆眼 + 大黑瞳，镜像对称，正面朝屏幕，静止单帧。"""
+
+# 44 x 36 字符网格，palette 字符
+_CUTE_HEAD = [
+    "............................................",
+    ".........KKK...................KKK..........",
+    ".........KKK...................KKK..........",
+    "........KKKKK.................KKKKK.........",
+    "........KKKKK.................KKKKK.........",
+    "........KKKKK.................KKKKK.........",
+    "........KKKKK...KKKKKKKKKKK...KKKKK.........",
+    ".......KKKKKKKKKKKKKKKKKKKKKKKKKKKKK........",
+    ".......KKKKKKKKKKKKKKKKKKKKKKKKKKKKK........",
+    "........KKKKKKKKKKKKKKKKKKKKKKKKKKK.........",
+    "......KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.......",
+    ".....KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK......",
+    "....KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.....",
+    "...KKKKKKKKKWWWWWWKKKKKKKKWWWWWWKKKKKKKK....",
+    "...KKKKKKKKWWWWWWWWKKKKKKWWWWWWWWKKKKKKK....",
+    "..KKKKKKKKWWWKKKKWWWKKKKWWWKKKKWWWKKKKKKK...",
+    "..KKKKKKKKWWKKKKKKWWKKKKWWKKKKKKWWKKKKKKK...",
+    "..KKKKKKKKWWKKKKKKWWKKKKWWKKKKKKWWKKKKKKK...",
+    "..KKKKKKKKWWKKKKKKWWKKKKWWKKKKKKWWKKKKKKK...",
+    "..KKKKKKKKWWKKKKKKWWKKKKWWKKKKKKWWKKKKKKK...",
+    "..KKKKKKKKWWKKKKKKWWKKKKWWKKKKKKWWKKKKKKK...",
+    "..KKKKKKKKWWKKKKKKWWKKKKWWKKKKKKWWKKKKKKK...",
+    "..KKKKKKKKWWKKKKKKWWKKKKWWKKKKKKWWKKKKKKK...",
+    "...KKKKKKKWWKKKKKKWWKKKKWWKKKKKKWWKKKKKK....",
+    "...KKKKKKKKWWKKKKWWKKKKKKWWKKKKWWKKKKKKK....",
+    "....KKKKKKKKWWWWWWKKKKKKKKWWWWWWKKKKKKK.....",
+    ".....KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK......",
+    "......KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.......",
+    "........KKKKKKKKKKKKKKKKKKKKKKKKKKK.........",
+    "..........KKKKKKKKKKKKKKKKKKKKKKK...........",
+    "............KKKKKKKKKKKKKKKKKKK.............",
+    "................KKKKKKKKKKK.................",
+    "............................................",
+    "............................................",
+    "............................................",
+    "............................................",
+]

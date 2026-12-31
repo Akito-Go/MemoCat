@@ -15,24 +15,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
 PY = sys.executable
 
-# ---------- 1. 用 sit 帧生成猫图标 ----------
+# ---------- 1. 用新猫头贴图生成图标 ----------
 def make_ico():
     from PIL import Image
-    sys.path.insert(0, ROOT)
-    sys.path.insert(0, SRC)
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    import widget
-    PAL = {k: (v.red(), v.green(), v.blue()) for k, v in widget.PALETTE.items()}
-    S = 8                                   # 每格 8px，画布 400x424
-    im = Image.new("RGBA", (widget.CW * S, widget.CH * S), (0, 0, 0, 0))
-    px = im.load()
-    for y, line in enumerate(widget.FRAME_SIT):
-        for x, ch in enumerate(line):
-            if ch in PAL:
-                c = PAL[ch] + (255,)
-                for dy in range(S):
-                    for dx in range(S):
-                        px[x * S + dx, y * S + dy] = c
+    im = Image.open(os.path.join(SRC, "memocat", "assets", "head_calico.png")).convert("RGBA")
     # 裁掉四周透明边，图标更饱满
     bbox = im.getbbox()
     im = im.crop(bbox)
@@ -53,6 +39,7 @@ def build(ico_path):
         "--workpath", os.path.join(ROOT, "build"),
         "--specpath", os.path.join(ROOT, "build"),
         "--paths", SRC,
+        "--add-data", os.path.join(SRC, "memocat", "assets") + ";memocat/assets",
         "--hidden-import", "win32timezone",
         "--collect-submodules", "memocat",
         os.path.join(ROOT, "widget.py"),

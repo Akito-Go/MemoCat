@@ -36,7 +36,7 @@ class PanelWidget(QWidget):
                 continue
             dy = 1.5 + i * 0.42                      # 投影略微向下，像纸片离开桌面
             # 投影也用暖中性灰（先前 124,106,62 偏褐黄，会把纸面边缘染出一圈黄晕）
-            p.setBrush(QColor(112, 108, 96, min(a, 48)))
+            p.setBrush(QColor(96, 74, 48, min(a, 56)))
             p.drawRoundedRect(
                 QRectF(NOTE_PAD - i, NOTE_PAD - i + dy,
                        PANEL_W + 2 * i, PANEL_H + 2 * i),
@@ -52,14 +52,14 @@ class PanelWidget(QWidget):
         # 大面积色块只用低饱和暖灰，鲜亮的暖橘留给主按钮做强调。
         card.setStyleSheet(
             "#card { background: qlineargradient(x1:0, y1:0, x2:0.18, y2:1,"
-            " stop:0 #FCFBF7, stop:1 #F5F4EE);"
-            " border: 1px solid #E5E4DC; border-radius: 14px; }"
-            "#cnt { background: #EFEEE7; color: #6A6759; font-size: 11px; border-radius: 9px; padding: 2px 9px; }"
+            " stop:0 #D9C49A, stop:1 #D2BC8E);"
+            " border: 1px solid #C9A876; border-radius: 14px; }"
+            "#cnt { background: #CDB488; color: #6B543C; font-size: 11px; border-radius: 9px; padding: 2px 9px; }"
             # 主按钮：原来的 #D97757 配白字只有 3.12:1，不达 AA；加深到 #AE5437 后 5.10:1
-            "QPushButton#pri { background: #AE5437; color: #fff; border: none; border-radius: 8px; padding: 5px 12px; font-size: 12px; }"
-            "QPushButton#pri:hover { background: #B85A3C; }"
-            "QPushButton#ghost { background: #FDFDFB; color: #58564F; border: 1px solid #E3E2DA; border-radius: 8px; padding: 5px 12px; font-size: 12px; }"
-            "QPushButton#ghost:hover { border-color: #B8B6AC; background: #FFFFFF; }"
+            "QPushButton#pri { background: #A0522D; color: #fff; border: none; border-radius: 8px; padding: 5px 12px; font-size: 12px; }"
+            "QPushButton#pri:hover { background: #B05C32; }"
+            "QPushButton#ghost { background: #F3E8D2; color: #6B543C; border: 1px solid #D6BE96; border-radius: 8px; padding: 5px 12px; font-size: 12px; }"
+            "QPushButton#ghost:hover { border-color: #C9A876; background: #FBF3E3; }"
         )
         root = QVBoxLayout(card)
         root.setContentsMargins(12, 12, 12, 12)
@@ -68,7 +68,7 @@ class PanelWidget(QWidget):
         head = QHBoxLayout()
         head.setSpacing(8)
         title = QLabel("突发备忘录")
-        title.setStyleSheet("font-size:14px;font-weight:700;color:#32312C;background:transparent;")
+        title.setStyleSheet("font-size:14px;font-weight:700;color:#5D4037;background:transparent;")
         self.count_lbl = QLabel("0 条待办")
         self.count_lbl.setObjectName("cnt")
         head.addWidget(title)
@@ -218,7 +218,7 @@ class PanelWidget(QWidget):
             else:
                 empty = QLabel("暂无备忘\n\n双击小猫打开编辑器添加")
             empty.setAlignment(Qt.AlignCenter)
-            empty.setStyleSheet("color:#6B695F;font-size:13px;background:transparent;padding:40px 0;")
+            empty.setStyleSheet("color:#7A6A52;font-size:13px;background:transparent;padding:40px 0;")
             self.list_lay.addWidget(empty)
             self.list_lay.addStretch(1)
             return
@@ -230,8 +230,8 @@ class PanelWidget(QWidget):
             row = QFrame()
             # 置顶行浅金底 + 金边，与普通行区分
             row.setStyleSheet("QFrame{background:%s;border:1px solid %s;border-radius:10px;}"
-                              % ("#FFF7E0" if pinned else "#FDFDFB",
-                                 "#EBCF8E" if pinned else "#EAE9E2"))
+                              % ("#EFD9A8" if pinned else "#E8D5AC",
+                                 "#D4AF5E" if pinned else "#C9A876"))
             # 右键单条：置顶 / 取消置顶
             iid = str(it.get("id") or "")
             if iid:
@@ -255,7 +255,7 @@ class PanelWidget(QWidget):
             f.setStrikeOut(done_flag)
             t_lbl.setFont(f)
             t_lbl.setStyleSheet("color:%s;font-size:12.5px;background:transparent;border:none;"
-                                % ("#A6A59E" if done_flag else "#2D2C28"))
+                                % ("#A89880" if done_flag else "#4E342E"))
             v.addWidget(t_lbl)
             meta_bits = [str(it.get("cat", "")), U_NAMES[u]]
             if pinned:
@@ -269,7 +269,7 @@ class PanelWidget(QWidget):
                 except Exception:
                     pass
             m_lbl = QLabel(" · ".join(b for b in meta_bits if b))
-            m_lbl.setStyleSheet("color:#74726A;font-size:10.5px;background:transparent;border:none;")
+            m_lbl.setStyleSheet("color:#7A6A52;font-size:10.5px;background:transparent;border:none;")
             m_lbl.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
             v.addWidget(m_lbl)
             h.addLayout(v)
@@ -277,6 +277,6 @@ class PanelWidget(QWidget):
         if self._hide_done and done:
             tip = QLabel("… 已隐藏 %d 条已完成事项" % len(done))
             tip.setAlignment(Qt.AlignCenter)
-            tip.setStyleSheet("color:#6B695F;font-size:10.5px;background:transparent;padding:4px 0;")
+            tip.setStyleSheet("color:#7A6A52;font-size:10.5px;background:transparent;padding:4px 0;")
             self.list_lay.addWidget(tip)
         self.list_lay.addStretch(1)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""装配全部像素帧。旧的 25 列帧在这里放大到 50 列。"""
+"""装配全部像素帧。统一到当前画布尺寸。"""
 from .palette import PALETTE, CW, CH, _PX
 from .front import (
     FRONT,
@@ -60,23 +60,35 @@ for _i, _f in enumerate(_SIT_MP4):
     FRAMES["idle_%d" % _i] = _f           # 安静坐 61 帧循环（5.04s）
 for _i, _f in enumerate(_YARN_FRAMES):
     FRAMES["yarn_%d" % _i] = _f           # 玩毛线球 21 帧循环（5.04s）
-# 装配：旧帧是 25 列，统一 _up2() 放大 2 倍到 50 列；不足 46 行的在顶部补空白
-# （贴底对齐，位置不变）。新画的帧（50 列）不放大。
-def _up2(f):
+
+# 【11-09 分辨率翻倍】统一分辨率层：所有帧 nearest 放大到 100x106
+def _fit(g, cw=CW, ch=CH):
+    rows, cols = len(g), max(len(r) for r in g)
+    if rows == ch and all(len(r) == cw for r in g):
+        return g
     out = []
-    for r in f:
-        rr = "".join(ch * 2 for ch in r)
-        out.append(rr)
-        out.append(rr)
+    for gy in range(ch):
+        sy = min(rows - 1, gy * rows // ch)
+        line = g[sy].ljust(cols, ".")   # 行宽不齐的旧帧补齐
+        out.append("".join(line[min(cols - 1, gx * cols // cw)] for gx in range(cw)))
     return out
 
+FRAMES = {k: _fit(v) for k, v in FRAMES.items()}
+FRAME_SIT = FRAMES["sit"]
+FRAME_BLINK = FRAMES["blink"]
+FRAME_HOVER = FRAMES["hover"]
+FRAME_STRUGGLE = FRAMES["struggle"]
+FRAME_LIE = FRAMES["lie"]
+FRAME_LIE_B = FRAMES["lie_b"]
+FRAME_LICK_A = FRAMES["lick_a"]
+FRAME_LICK_B = FRAMES["lick_b"]
+FRAME_BACK = FRAMES["back"]
+FRAME_YAWN_A = FRAMES["yawn_a"]
+FRAME_YAWN_B = FRAMES["yawn_b"]
+FRAME_TILT = FRAMES["tilt"]
+FRAME_EAT_A = FRAMES["eat_a"]
+FRAME_EAT_B = FRAMES["eat_b"]
 
-for _n, _f in list(FRAMES.items()):
-    if len(_f[0]) == 25:
-        _f = _up2(_f)
-    if len(_f) < CH:
-        _f = ["." * CW] * (CH - len(_f)) + list(_f)
-    FRAMES[_n] = _f
 for _n, _f in FRAMES.items():
     assert len(_f) == CH and all(len(r) == CW for r in _f), "bad pixel frame: " + _n
     # 调色板外的字符会被 draw_pixels 里的 PALETTE.get() 静默跳过 →

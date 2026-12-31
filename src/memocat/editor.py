@@ -56,9 +56,9 @@ class ItemDialog(QDialog):
         self.setWindowTitle("编辑备忘" if edit_item else "新建备忘")
         self.setFixedWidth(420)
         self.setStyleSheet(
-            "QDialog{background:#FCFBF7;}"
-            "QLabel{color:#5C5344;font-size:12.5px;background:transparent;}"
-            "QLineEdit,QTextEdit,QComboBox,QDateTimeEdit{background:#FFF;"
+            "QDialog{background:#F0E4C8;}"
+            "QLabel{color:#5D4037;font-size:12.5px;background:transparent;}"
+            "QLineEdit,QTextEdit,QComboBox,QDateTimeEdit{background:#F3E8D2;"
             "border:1px solid #E5E4DC;border-radius:8px;padding:5px 8px;"
             "color:#2D2C28;font-size:13px;}"
             "QPushButton{background:#E8853A;color:#fff;border:none;"
@@ -178,16 +178,22 @@ class EditorWindow(QWidget):
 
     def __init__(self):
         super().__init__()
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        from PyQt5.QtGui import QPalette
+        pal = self.palette()
+        pal.setColor(QPalette.Window, QColor("#D9C49A"))
+        pal.setColor(QPalette.Base, QColor("#F3E8D2"))
+        self.setPalette(pal)
         self.setWindowTitle("突发备忘录")
         self.setWindowIcon(make_icon())
         self.resize(760, 620)
         self.setStyleSheet(
-            "QWidget{background:#F5F4EE;font-family:'Microsoft YaHei';}"
+            "QWidget{background:#D9C49A;font-family:'Microsoft YaHei';}"
             "QLabel{color:#5C5344;background:transparent;}"
             "QPushButton{border:none;border-radius:7px;padding:4px 10px;"
             "color:#fff;font-size:11.5px;}"
-            "QComboBox{background:#FFF;border:1px solid #E5E4DC;border-radius:7px;"
-            "padding:3px 8px;color:#2D2C28;font-size:12px;}"
+            "QComboBox{background:#F3E8D2;border:1px solid #D6BE96;border-radius:7px;"
+            "padding:3px 8px;color:#4E342E;font-size:12px;}"
             "QScrollArea{border:none;background:transparent;}"
             "QScrollArea>QWidget>QWidget{background:transparent;}")
 
@@ -197,11 +203,11 @@ class EditorWindow(QWidget):
 
         head = QHBoxLayout()
         t = QLabel("📝 突发备忘录")
-        t.setStyleSheet("font-size:17px;font-weight:bold;color:#2D2C28;")
+        t.setStyleSheet("font-size:17px;font-weight:bold;color:#4E342E;")
         head.addWidget(t)
         head.addStretch(1)
         self.stat_lbl = QLabel("")
-        self.stat_lbl.setStyleSheet("font-size:12px;color:#8B8271;")
+        self.stat_lbl.setStyleSheet("font-size:12px;color:#7A6A52;")
         head.addWidget(self.stat_lbl)
         b_add = QPushButton("＋ 新建")
         b_add.setStyleSheet("background:#E8853A;font-size:13px;font-weight:bold;padding:6px 16px;")
@@ -227,6 +233,7 @@ class EditorWindow(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        self.scroll.viewport().setStyleSheet("background:transparent;")
         inner = QWidget()
         inner.setStyleSheet("background:transparent;")
         self.list_lay = QVBoxLayout(inner)
@@ -401,8 +408,8 @@ class EditorWindow(QWidget):
             u = min(max(int(it.get("urgency", 3)), 0), 3)
             row = QFrame()
             row.setStyleSheet("QFrame{background:%s;border:1px solid %s;border-radius:10px;}"
-                              % ("#FFF7E0" if pinned else "#FDFDFB",
-                                 "#EBCF8E" if pinned else "#EAE9E2"))
+                              % ("#F7EBCE" if pinned else "#E8D5AC",
+                                 "#D9B96E" if pinned else "#C9A876"))
             h = QHBoxLayout(row)
             h.setContentsMargins(10, 8, 8, 8)
             h.setSpacing(9)
@@ -457,23 +464,6 @@ class EditorWindow(QWidget):
                             "#C05B4D"))
             self.list_lay.addWidget(row)
         self.list_lay.addStretch(1)
-
-    def paintEvent(self, event):
-        """手绘纸片投影，与桌面面板同款。"""
-        p = QPainter(self)
-        try:
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(Qt.NoPen)
-            for i in range(12, 0, -1):
-                a = int(48 * (1.0 - (i - 1) / 12.0) ** 2.1)
-                if a <= 0:
-                    continue
-                p.setBrush(QColor(112, 108, 96, min(a, 48)))
-                p.drawRoundedRect(QRectF(8 - i, 8 - i + 1.5 + i * 0.42,
-                                         self.width() - 16 + 2 * i,
-                                         self.height() - 24 + 2 * i), 14 + i, 14 + i)
-        finally:
-            p.end()
 
 
 def make_icon():

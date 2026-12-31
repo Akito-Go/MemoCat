@@ -79,6 +79,7 @@ def build_app(icns):
         "--specpath", os.path.join(ROOT, "build"),
         "--paths", SRC,
         "--add-data", html + os.pathsep + ".",
+        "--add-data", os.path.join(SRC, "memocat", "assets") + os.pathsep + "memocat/assets",
         "--hidden-import", "PyQt5.QtNetwork",
         "--collect-submodules", "memocat",
         os.path.join(ROOT, "widget.py"),
