@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.png" alt="MemoCat 三花猫头像" width="160">
+  <img src="assets/logo.png?v=693cdd4a" alt="猫咪备忘录三花猫头像" width="160">
 </p>
 
-# MemoCat
+# 猫咪备忘录
 
 一只陪你记事的桌面三花猫。悬停查看待办，双击打开编辑器。备忘和提醒保存在本机，支持 Windows 和 macOS。
 
