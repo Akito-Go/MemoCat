@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/logo.png" alt="MemoCat" width="160">
+  <img src="assets/logo.png" alt="MemoCat 三花猫头像" width="160">
 </p>
 
 # MemoCat
 
-桌面宠物备忘录。一只三花猫贴在桌面上：悬停浏览待办，双击打开编辑器，数据写在旁边的 `memos.json`。
+一只陪你记事的桌面三花猫。悬停查看待办，双击打开编辑器。备忘和提醒保存在本机，支持 Windows 和 macOS。
 
 ## 运行
 
@@ -17,22 +17,28 @@ python widget.py
 
 也可以 `PYTHONPATH=src python -m memocat`。已经有一只猫在跑时，再次启动会直接退出。
 
-改代码、打包和数据位置的约定写在 `AGENTS.md`。
+开发、打包和验收约定见 [AGENTS.md](AGENTS.md)。
 
 ## 操作
 
-- 悬停：弹出备忘录面板。点条目右侧空心圆标记完成，点绿色勾选撤销完成。已隐藏完成项时先点「显示完成」。右键仍可置顶或取消置顶。
-- 单击：摸摸猫头，小猫闭眼回弹，飘出爱心
-- 双击：打开编辑器
-- 右键：打开编辑器、喂食、玩毛线球、隐藏小猫、退出
-- 拖拽：松开后记住位置，重启时恢复。显示器断开时临时回到主屏，重新接入后恢复原位置，期间再次拖拽会更新记录。
-- 隐藏：系统托盘可用时可以从右键或托盘菜单隐藏小猫，通过托盘「显示小猫」恢复。隐藏期间提醒和编辑器仍可用，重启后默认显示。
+| 操作 | 效果 |
+|---|---|
+| 悬停 | 展开备忘面板。点空心圆完成待办，点绿色勾撤销。若已隐藏完成项，先点「显示完成」。右键条目可置顶或取消置顶。 |
+| 单击 | 摸摸猫头，小猫开心地闭眼回弹，飘出爱心。 |
+| 双击 | 打开编辑器，新建或修改备忘。 |
+| 右键 | 打开编辑器、喂食、玩毛线球或退出。系统托盘可用时还能隐藏小猫。 |
+| 拖动 | 松开后记住位置。显示器断开时临时回到主屏，重新接入后恢复原位置，期间再次拖动会更新记录。 |
+| 托盘 | 打开编辑器、隐藏或显示小猫、退出。隐藏期间提醒和编辑器仍可用，重启后默认显示。 |
 
-当前使用大头模式，猫头会眨眼。右键喂食时小猫点头吃鱼，玩毛线球时猫头跟随滚动的小球轻轻侧倾。三种互动配有随机气泡，拖拽可中断动作，到期提醒优先显示。旧版全身动画不自动播放。
+小猫平时睁眼，眨眼时经过半闭眼再自然闭眼。摸头和喂食时会开心闭眼，玩毛线球时会跟着小球轻轻歪头。三种互动配有随机气泡，拖动可中断动作，到期提醒优先显示。旧版全身动画保留在项目中，默认不播放。
+
+## 待办与提醒
 
 猫头角标统计全部未完成事项。普通待办显示暖橙色，有紧急或已到期的待办时显示红色。超过 99 条显示 `99+`，悬停面板仍显示实际数量。
 
 应用启动时检查错过的提醒，之后每 30 秒检查一次，无需打开编辑器。多条同时到期会合并提示，点击系统通知可查看未完成事项。系统通知是否展示取决于系统权限。
+
+## 可选的网页编辑器
 
 如需网页编辑器，运行 `python widget.py --web` 或 `PYTHONPATH=src python -m memocat --web`。Mac 安装后可用 `open -n "/Applications/猫咪备忘录.app" --args --web`。已有新版小猫时会交给它开启网页，退出后恢复默认关闭。地址见 `widget.log`，从 `http://127.0.0.1:18765` 起顺延。四个候选端口都被占用时，网页暂时不可用，桌面功能正常。网页如提示内容已在其他窗口更新，请先保留未保存的输入，再刷新页面。
 
@@ -50,7 +56,7 @@ python widget.py
 
 ## 打包
 
-`dist/` 只放构建产物，不进 git。两边的安装包同名：Windows 是 `猫咪备忘录.exe`，macOS 是 `猫咪备忘录.dmg`。`build/` 是打包中间目录，也可以删，下次打包会再生。
+`dist/` 只放构建产物，不进 git。Windows 生成 `猫咪备忘录.exe`，macOS 生成 `猫咪备忘录.dmg`。`build/` 是打包中间目录，也可以删，下次打包会再生。
 
 ### 在 Mac 上生成 Windows x64 EXE
 
@@ -63,7 +69,7 @@ python3 scripts/build_windows.py
 - 仅生成 `dist/猫咪备忘录.exe`。将 exe 放在可写目录后双击运行。如需启用网页编辑器，请将 `assets/web/index.html` 复制到 exe 旁边。
 - 输入是当前工作区的源码，包括未提交的改动。要试打包并保留正式产物，可运行 `python3 scripts/build_windows.py --output build/windows-check`。
 - 首次运行从 NuGet、pip 软件源和 Debian 获取构建工具，需要联网。Apple 芯片 Mac 需能运行 `linux/amd64` 容器。工具镜像保存在本机，后续复用。需要重新下载 Windows 工具时加 `--refresh`。
-- 脚本在断网容器里用 Wine 运行 Windows Python 和 PyInstaller，检查 x64 程序、图标、Qt 插件和启动日志，检查通过后更新 EXE。Mac 的 DMG 保持不变。
+- 脚本在断网容器里用 Wine 运行 Windows Python 和 PyInstaller，验证 x64 程序、图标、Qt 插件和启动日志，通过后更新 EXE。Mac 的 DMG 保持不变。
 - Wine 仅做离屏启动检查。发布前仍需按 `AGENTS.md` 第 7 节在 Windows 实机验证交互和保存。
 
 ### 在 Windows 上生成 exe 和安装
@@ -85,6 +91,8 @@ python scripts/build_mac.py
 
 `scripts/build_mac.py` 生成 `dist/猫咪备忘录.dmg`。打开后把 `猫咪备忘录.app` 拖进「应用程序」。网页编辑器打进 .app，备忘仍在用户目录。项目路径含中文时，打包用的 Python 环境要放在纯英文路径下，否则 PyInstaller 找不到 Qt 插件。
 
+### 单独生成完整源码包
+
 在项目根目录运行 `python scripts/make_release_zip.py`，可将现有 Windows exe、使用说明、源码和完整动画素材打入 `dist/MemoCat_完整打包_YYYYMMDD.zip`。脚本不重新构建 exe，同日重跑会替换当天的 ZIP。
 
 ## 目录
@@ -94,7 +102,9 @@ python scripts/build_mac.py
 | `widget.py` | 启动入口 |
 | `src/memocat/` | 小猫、面板、编辑器、本地 HTTP、像素帧 |
 | `assets/web/index.html` | 网页编辑器 |
-| `assets/app.ico` | 软件图标 |
+| [src/memocat/head.py](src/memocat/head.py) | 三花猫脸型、四种表情和应用图标的绘制源 |
+| [assets/logo.png](assets/logo.png) | README 顶部的透明猫头 |
+| [assets/app.ico](assets/app.ico) | 与 Windows 构建图标同源的多尺寸 ICO，随完整源码包分发 |
 | `assets/preview/` | 旧版全身动画预览 |
 | `assets/使用说明.txt` | 发布用说明原稿，交付时复制到 `dist/` |
 | `scripts/` | 打包、安装、预览和 Windows 启动脚本 |

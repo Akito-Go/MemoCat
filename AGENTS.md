@@ -1,8 +1,6 @@
-# MemoCat 开发指导（2026-12-31）
+# MemoCat 开发指导
 
-桌面上一只三花猫，用来看和改本地备忘。它不是网页应用，也不是只要一个窗口：猫、备忘面板、原生编辑器、一份 `memos.json` 绑在同一个进程里。
-
-可以把它想成一只守着记事本的猫：人碰猫，猫才把本子拿出来。
+MemoCat 用一个 PyQt5 进程管理桌面三花猫、悬停面板、原生编辑器和到期提醒。所有入口共用本地 `memos.json`。默认只运行桌面应用，传入 `--web` 可启用本机网页编辑器。
 
 ```text
 python widget.py 或 猫咪备忘录.app / .exe
@@ -25,7 +23,7 @@ pip install PyQt5
 python widget.py
 ```
 
-等价入口是 `PYTHONPATH=src python -m memocat`。成功时屏幕右下角出现小猫，`widget.log` 里有 `cat shown` 和 `started via PyQt5`。已经有一只猫时，第二次启动会马上退出，这是预期行为。
+等价入口是 `PYTHONPATH=src python -m memocat`。首次启动时小猫出现在屏幕右下角，之后恢复上次拖动的位置，`widget.log` 里有 `cat shown` 和 `started via PyQt5`。已经有一只猫时，第二次启动会马上退出，这是预期行为。
 
 改完界面后用源码启动看，不要先打包。打包只在要交出 `dist/` 里的安装包时做。
 
@@ -33,25 +31,15 @@ python widget.py
 
 日常入口是 `widget.py`。没被打包时，它把 `src/` 插进导入路径，再调用 `memocat.app.run`。打包后没有源码树，PyInstaller 直接带上 `memocat` 包。
 
-小猫在 `src/memocat/pet.py`：
+| 入口 | 行为与代码位置 |
+|---|---|
+| 悬停面板 | `panel.py` 根据备忘数量调整高度，支持完成、撤销完成、显示或隐藏完成项、置顶和取消置顶。 |
+| 猫头互动 | `pet.py` 处理单击摸头、右键喂食和玩毛线球。`interaction.py` 管理动作进度、道具和气泡文案。拖动中断互动，到期提醒优先。 |
+| 位置与显隐 | `placement.py` 记录拖动位置并处理屏幕变化。`app.py` 的 `PetVisibility` 管理隐藏和托盘恢复。重启默认显示。 |
+| 编辑器 | 双击、右键、托盘和面板的「打开编辑器」共用 `editor.py` 的 `open_editor()`。 |
+| 角标 | `pet.py` 统计全部未完成事项，超过 99 条显示 `99+`。紧急或到期待办触发红色角标。 |
 
-- 悬停：弹出备忘面板
-- 单击：显示陪伴提示
-- 拖拽：移动猫头
-- 双击或右键「打开编辑器」：打开原生编辑器
-- 右键还可以喂食、玩毛线球、退出
-
-托盘菜单和面板上的「打开编辑器」走同一条 `open_editor()`。
-
-主要代码：
-
-```text
-widget.py
-src/memocat/app.py
-src/memocat/pet.py
-src/memocat/panel.py
-src/memocat/editor.py
-```
+位置和面板的「隐藏完成」偏好由 `QSettings("MemoCat", "widget")` 保存，备忘内容由 `store.py` 管理。
 
 ## 3. 谁保存备忘
 
@@ -84,6 +72,23 @@ assets/web/index.html
 
 编辑器投影用 `QRectF`。`paintEvent` 里创建的 `QPainter` 必须在结束时 `end()`。漏导入或中途异常，会让窗口绘制把整个进程打崩，表现就是双击猫之后马上退出。面板里同样的投影已经导入了 `QRectF`，改的时候两边一起看。
 
+### 猫头、表情和图标
+
+`src/memocat/head.py` 按 360 × 343 的设计稿绘制三花猫。`_face()` 缓存固定底图，`_eye()` 只画眼睛。睁眼和半闭眼保留双点高光，自然闭眼为下弯弧线，开心闭眼为上扬弧线。闭眼时应露出连续毛斑和腮红，避免用纯色椭圆遮盖眼区。
+
+- 桌面猫用 `expression()` 渲染眨眼和互动。编辑器、弹窗和托盘用 `open_head()` 取睁眼帧。
+- `scripts/build_exe.py` 和 `scripts/build_mac.py` 分别从 `head_image()` 生成 `build/app.ico` 和 `build/AppIcon.icns`。修改仓库里的静态图标不会改变已打包的程序。
+- 修改猫头后，核对四种表情的耳根、脸颊、下巴和眼区外像素，并检查桌面小尺寸、编辑器、弹窗与托盘。
+
+同步 README 和完整源码包的图标时，在项目根目录安装 PyQt5、Pillow 后执行以下命令。两份静态文件都从程序的睁眼帧导出。
+
+```bash
+python -c "from scripts.build_exe import make_ico; from shutil import copyfile; copyfile(make_ico(), 'assets/app.ico')"
+python -c "import sys; sys.path.insert(0, 'src'); from PyQt5.QtWidgets import QApplication; from memocat.head import open_head; app = QApplication([]); sys.exit(0 if open_head().save('assets/logo.png') else 1)"
+```
+
+### 历史动画与像素回退
+
 像素帧在 `src/memocat/art/`。`widget.py` 仍导出 `PALETTE`、`CW`、`CH`、`FRAME_SIT`、`FRAMES`、`BallWidget`，因为打包和预览脚本还从这里拿。预览时钟要改 `memocat.pet.time`，只改 `widget.time` 不会让猫的动画停在你指定的时刻。
 
 ```bash
@@ -92,7 +97,7 @@ python scripts/render_previews.py
 
 输出会覆盖 `assets/preview/` 下的历史 GIF。预览脚本单独启用全身模式，请在临时副本中运行。
 
-当前猫头和应用图标共用 `src/memocat/head.py` 的睁眼帧。源码访问 `FRAMES` 或渲染全身动作时才载入 `art/animations.py`。Windows 和 Mac 桌面构建均排除该模块，保留像素猫头回退。将来恢复全身模式时同时移除两个构建脚本中的对应排除项。
+源码访问 `FRAMES` 或渲染全身动作时才载入 `art/animations.py`。Windows 和 Mac 桌面构建均排除该模块，保留像素猫头回退。将来恢复全身模式时同时移除两个构建脚本中的对应排除项。
 
 `scripts/launch_cat.vbs` 是带 BOM 的 UTF-16 LE。用普通 UTF-8 保存会让 Windows 脚本宿主直接报错。
 
@@ -136,7 +141,7 @@ python scripts/build_mac.py
 4. `src/memocat/pet.py`：大头模式、拖拽和打开编辑器。
 5. `src/memocat/editor.py`：备忘怎样改和怎样画。
 
-## 9. 还没确认的问题
+## 9. 回归检查
 
 - 在项目根目录执行 `PYTHONPATH=src python -m unittest discover -s tests -v`。打包后还要打开对应安装包并检查 `widget.log`。
 - 现有 exe 尚未在 Windows 实机验证。
