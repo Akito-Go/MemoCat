@@ -124,3 +124,132 @@ class StoreTests(unittest.TestCase):
             with self.assertRaises(store.DataError):
                 store.due_reminders(123)
         self.assertEqual(len(store.due_reminders(123)), 1)
+
+
+class LocationTests(unittest.TestCase):
+    def setUp(self):
+        from memocat import location
+        self.location = location
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.default = Path(temp.name).resolve()
+        self.target = self.default / "小猫 存档"
+        self.target.mkdir()
+        for context in (patch.object(location, "DEFAULT", self.default),
+                        patch.multiple(store, DATA="", MIRROR_PATH="", custom_directory=False,
+                                       LOG=str(self.default / "widget.log"), location_error=""),
+                        patch.dict(os.environ, MEMOCAT_MIRROR_DIR="")):
+            context.start()
+            self.addCleanup(context.stop)
+        location.load()
+
+    def test_move_restart_and_restore(self):
+        for n in range(7):
+            store.write_doc({"items": [{"title": "保留", "id": "a"}], "n": n})
+        original = {p.name: p.read_bytes() for p in self.default.glob("memos*")}
+        self.location.move_to(self.target)
+        self.assertEqual(original, {p.name: p.read_bytes() for p in self.target.iterdir()})
+        store.write_doc({"items": [], "n": 8})
+        self.assertEqual(original, {p.name: p.read_bytes() for p in self.default.glob("memos*")})
+        store.DATA = "invalid"
+        self.location.load()
+        self.assertEqual(store.read_doc()["n"], 8)
+        second = self.default / "second"
+        second.mkdir()
+        self.location.move_to(second)
+        archive = self.location.move_to(self.default)
+        self.assertEqual(original, {p.name: p.read_bytes() for p in archive.iterdir()})
+        self.location.load()
+        self.assertEqual(self.location.current(), self.default)
+        self.assertEqual(store.read_doc()["n"], 8)
+        self.assertEqual((second / "memos.json").read_bytes(), Path(store.DATA).read_bytes())
+
+    def test_conflicts_and_modified_original(self):
+        store.write_doc({"items": [], "n": 2})
+        for name in (*self.location.FILES, "memos.json.tmp", self.location.POINTER):
+            path = self.target / name
+            path.write_bytes(b"other")
+            with self.assertRaises(store.DataError):
+                self.location.move_to(self.target)
+            self.assertEqual(path.read_bytes(), b"other")
+            path.unlink()
+        self.location.move_to(self.target)
+        original = self.default / "memos.json"
+        original.write_bytes(b"other")
+        with self.assertRaises(store.DataError):
+            self.location.move_to(self.default)
+        self.assertEqual(original.read_bytes(), b"other")
+        self.assertEqual(store.read_doc()["n"], 2)
+
+    def test_unavailable_directory_and_missing_data_never_reset(self):
+        self.location.move_to(self.target)
+        self.assertEqual(store.read_doc()["items"], [])
+        moved = self.default / "disconnected"
+        self.target.rename(moved)
+        for _ in range(2):
+            self.location.load()
+            with self.assertRaises(store.DataError):
+                store.read_doc()
+            with self.assertRaises(store.DataError):
+                store.write_doc({"items": []})
+            self.target.mkdir(exist_ok=True)
+            self.assertFalse(Path(store.DATA).exists())
+        self.target.rmdir()
+        moved.rename(self.target)
+        self.assertEqual(store.read_doc()["items"], [])
+
+    def test_failed_commit_rolls_back_both_directions(self):
+        store.write_doc({"items": [], "n": 1})
+        with patch.object(self.location, "_save_record", side_effect=OSError):
+            with self.assertRaises(store.DataError):
+                self.location.move_to(self.target)
+        self.assertFalse(list(self.target.iterdir()))
+        self.assertEqual(store.read_doc()["n"], 1)
+        self.location.move_to(self.target)
+        store.write_doc({"items": [], "n": 2})
+        with patch.object(self.location, "_save_record", side_effect=OSError):
+            with self.assertRaises(store.DataError):
+                self.location.move_to(self.default)
+        self.location.load()
+        self.assertEqual(store.read_doc()["n"], 2)
+        self.assertEqual(json.loads((self.default / "memos.json").read_bytes())["n"], 1)
+
+    def test_invalid_location_record_blocks_writes(self):
+        (self.default / self.location.POINTER).write_text("{}", encoding="utf-8")
+        self.location.load()
+        with self.assertRaises(store.DataError):
+            store.write_doc({"items": []})
+        self.assertFalse(Path(store.DATA).exists())
+
+    def test_external_mirror_stays_in_place(self):
+        mirror = self.default / "mirror"
+        mirror.mkdir()
+        os.environ["MEMOCAT_MIRROR_DIR"] = str(mirror)
+        self.location.load()
+        store.write_doc({"items": []})
+        self.location.move_to(self.target)
+        store.write_doc({"items": [], "n": 9})
+        self.assertEqual(json.loads((mirror / "memos_mirror.json").read_bytes())["n"], 9)
+        self.assertFalse((self.target / "memos_mirror.json").exists())
+
+    def test_fixed_mirror_in_default_directory_survives_restore(self):
+        os.environ["MEMOCAT_MIRROR_DIR"] = str(self.default)
+        self.location.load()
+        store.write_doc({"items": [], "n": 5})
+        self.location.move_to(self.target)
+        store.write_doc({"items": [], "n": 6})
+        self.location.move_to(self.default)
+        self.assertEqual(store.read_doc()["n"], 6)
+        self.assertEqual(Path(store.MIRROR_PATH).read_bytes(), Path(store.DATA).read_bytes())
+
+    def test_interrupted_copy_and_invalid_source(self):
+        store.write_doc({"items": [], "n": 1})
+        with patch("os.fsync", side_effect=OSError("disk full")), self.assertRaises(store.DataError):
+            self.location.move_to(self.target)
+        self.assertFalse(list(self.target.iterdir()))
+        self.assertEqual(store.read_doc()["n"], 1)
+        Path(store.DATA).write_bytes(b"damaged")
+        with self.assertRaises(store.DataError):
+            self.location.move_to(self.target)
+        self.assertFalse(list(self.target.iterdir()))
+        self.assertEqual(Path(store.DATA).read_bytes(), b"damaged")

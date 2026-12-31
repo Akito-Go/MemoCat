@@ -889,6 +889,49 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
                          QPoint(1513, 200))
         self.assertEqual(restore_point(["broken"], [primary], primary, size), QPoint(989, 630))
 
+    def test_storage_settings(self):
+        from PyQt5.QtCore import QSettings
+        from PyQt5.QtWidgets import QMessageBox
+        from memocat import location, settings
+        from memocat.placement import Placement
+
+        target = self.root / "小猫 备忘"
+        target.mkdir()
+        prefs = QSettings(str(self.root / "storage.ini"), QSettings.IniFormat)
+        with patch.object(location, "DEFAULT", self.root), patch.object(store, "custom_directory", False), \
+                patch.object(settings.QFileDialog, "getExistingDirectory", return_value=str(target)), \
+                patch.object(settings.QDesktopServices, "openUrl", return_value=True) as opened, \
+                patch.object(QMessageBox, "information"):
+            store.write_doc({"items": [{"id": "a", "title": "保留"}]})
+            dialog = settings.PetSettings(Placement(self.cat, prefs), self.cat.show)
+            self.addCleanup(dialog.close)
+            dialog.open_settings()
+            self.assertFalse(dialog.restore_folder.isEnabled())
+
+            def click(button, confirm):
+                def choose():
+                    box = self.app.activeModalWidget()
+                    if isinstance(box, QMessageBox):
+                        if confirm:
+                            next(b for b in box.buttons() if b.text() == "复制并切换").click()
+                        else:
+                            box.defaultButton().click()
+                QTimer.singleShot(50, choose)
+                button.click()
+
+            click(dialog.change_folder, False)
+            self.assertFalse(list(target.iterdir()))
+            click(dialog.change_folder, True)
+            self.assertTrue(dialog.restore_folder.isEnabled())
+            dialog.reset()
+            self.assertEqual(location.current(), target.resolve())
+            dialog.open_folder.click()
+            self.assertEqual(Path(opened.call_args.args[0].toLocalFile()), target.resolve())
+            click(dialog.restore_folder, True)
+            self.assertFalse(dialog.restore_folder.isEnabled())
+            self.assertEqual(location.current(), self.root)
+            self.assertEqual(store.read_doc()["items"][0]["title"], "保留")
+
     def test_settings_sizes_and_persistence(self):
         from PyQt5.QtCore import QSettings
         from memocat.placement import Placement

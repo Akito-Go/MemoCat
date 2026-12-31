@@ -12,6 +12,8 @@ from .config import DATA, LOG, MIRROR_PATH
 
 # 桌面和 HTTP 线程共享主文件、临时文件和备份序列。
 lock = RLock()
+custom_directory = False
+location_error = ""
 
 
 class DataError(OSError):
@@ -142,10 +144,14 @@ def log(msg):
 
 def read_doc():
     with lock:
+        if location_error:
+            raise DataError(location_error)
         try:
             with open(DATA, "r", encoding="utf-8-sig") as f:
                 return normalize(json.load(f))
         except FileNotFoundError:
+            if custom_directory:
+                raise DataError("自定义目录或备忘文件不可用，已暂停写入。请重新连接或还原原文件。")
             # 仅首次启动可创建空表，已有备份时不能用空表覆盖恢复线索。
             backups = [f"{DATA}.bak{i}" for i in range(1, 6)]
             if not any(os.path.lexists(path) for path in (DATA, DATA + ".tmp", MIRROR_PATH, *backups)):

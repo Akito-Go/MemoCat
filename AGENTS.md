@@ -64,11 +64,15 @@ assets/web/index.html
 
 ## 4. 数据放在哪
 
-三处位置不要混：
+不同运行方式的默认目录如下。
 
 - 源码运行：项目根目录的 `memos.json`、`widget.log`
 - Windows 安装包：exe 旁边。`scripts/install.py` 另把 `index.html` 复制到同一层
 - macOS 安装包：`~/Library/Application Support/MemoCat`。页面打进 .app，不跟备忘放一起
+
+启动时由 `location.load()` 读取默认目录中的 `.memocat-location.json`，进入桌面或网页服务前生效。当前数据路径以 `store.DATA` 和 `store.MIRROR_PATH` 为准，日志和网页不迁移。所有读写和 `location.move_to()` 共享 `store.lock`。
+
+核对切换路径时使用独立临时目录。覆盖中文路径、已有目标、默认目录被改动、断开的自定义目录及恢复默认路径。缺失自定义主文件时禁止创建空表。路径记录和 `MemoCat-before-restore-*` 归档属于本地数据，不进 Git 或安装包。
 
 升级只覆盖程序。已有的 `memos.json` 不要覆盖。数据、日志、轮转备份、镜像和 `dist/`、`build/` 都不进 git。
 

@@ -17,7 +17,7 @@ def main():
     loader = unittest.defaultTestLoader
     suite = unittest.TestSuite([loader.loadTestsFromModule(test_store),
                                 loader.loadTestsFromModule(test_timing)])
-    for name in ("window_shortcuts", "new_save_shortcuts", "unsaved_close_shortcuts",
+    for name in ("storage_settings", "window_shortcuts", "new_save_shortcuts", "unsaved_close_shortcuts",
                  "delete_dialog_requires_explicit_confirmation", "editor_filter_and_icon_actions",
                  "head_note_completion_and_deletion", "panel_completion_syncs_editor_badge_and_reminders",
                  "stale_panel_completion_never_reverses_newer_state", "panel_failed_save_leaves_state_unchanged"):

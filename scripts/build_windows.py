@@ -116,7 +116,8 @@ def main():
         work = tmp / "work"
         stage(ROOT, work)
         docker = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/amd64",
-                  "-e", "QT_QPA_PLATFORM=windows", "-v", f"{work}:/work", image, "sh", "-ec"]
+                  "-e", "QT_QPA_PLATFORM=windows", "-e", "LC_ALL=C.UTF-8",
+                  "-v", f"{work}:/work", image, "sh", "-ec"]
         print("[环境受限] Wine 无桌面，Qt windows 插件模拟窗口激活", flush=True)
         print("[未验证] Windows 实机显示、系统焦点、托盘和安装升级", flush=True)
         # Wine 异常退出时不一定传回测试失败码，同时要求完整的测试结束标记。

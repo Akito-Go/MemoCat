@@ -16,6 +16,7 @@ from .panel import PanelWidget
 from .pet import BallWidget
 from .placement import Placement
 from .settings import PetSettings
+from . import location
 from .style import action_menu, menu_icon
 from .server import Handler, _Server
 from .store import DataError, due_reminders, log
@@ -183,6 +184,7 @@ def main():
     guard = instance_guard(web, enable_web, lambda: visibility.reveal())
     if guard is None:
         return
+    location.load()
     if web:
         enable_web()
     panel = PanelWidget()
