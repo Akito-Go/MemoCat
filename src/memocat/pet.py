@@ -13,6 +13,7 @@ from .art.cute_head import _CUTE_HEAD
 from .config import CAT_W, CAT_H, asset_path
 from .draw import draw_pixels
 from .editor import open_editor
+from .interaction import DURATION, LINES, draw_prop, eyelid, pose
 from .style import action_menu, menu_icon
 from .store import DataError, read_doc
 
@@ -42,7 +43,11 @@ class BallWidget(QWidget):
         self._click_timer = QTimer(self)
         self._click_timer.setSingleShot(True)
         self._click_timer.setTimerType(Qt.PreciseTimer)
-        self._click_timer.timeout.connect(lambda: self.show_message("小猫陪你看备忘录~"))
+        self._click_timer.timeout.connect(lambda: self._interact("pet"))
+        self._interaction = None
+        self._interaction_start = 0.
+        self._last_line = {}
+        self._reminder = False
         self._double_click = False
 
         # ---- 宠物状态
@@ -55,7 +60,7 @@ class BallWidget(QWidget):
         self._act_start = 0.0       # 当前小动作（转圈等）起始时刻
         self._stroll_dir = 0        # 闲逛方向：0=未闲逛 ±1=沿桌面左右走
         self._stroll_paused = False  # 闲逛暂停态（保留方向，回坐姿做随机动作）
-        self._head_mode = True       # 【大头模式】动作封存，只显示猫头
+        self._head_mode = True       # 猫头互动与历史全身动作独立
         for _i, _f in enumerate(self._head_frames()):
             _frames["head_%d" % _i] = _f
         # 大头模式贴图：平滑卡通猫头（替代像素帧）
@@ -125,13 +130,45 @@ class BallWidget(QWidget):
             self._urgent, self._attention = len(pending), attention
             self.update()
 
-    def show_message(self, text):
+    def _interact(self, kind):
+        if self.dragging or self._reminder:
+            return
+        self._click_timer.stop()
+        self._blink_timer.stop()
+        self._blink_t0 = None
+        choices = [line for line in LINES[kind] if line != self._last_line.get(kind)]
+        self._last_line[kind] = random.choice(choices)
+        self.show_message(self._last_line[kind])
+        self._interaction = kind
+        self._interaction_start = time.monotonic()
+        self._anim.start(33)
+
+    def _finish_interaction(self, interrupted=False):
+        if interrupted and self._head_mode and not self._reminder:
+            self._message_timer.stop()
+            self._clear_message()
+        if not self._interaction:
+            return
+        self._interaction = None
+        self._blink_timer.start(random.randint(2000, 5500))
+        if not self.dragging:
+            self._anim.stop()
+        self.update()
+
+    def show_message(self, text, *, reminder=False):
+        if reminder:
+            self._click_timer.stop()
+            self._finish_interaction(interrupted=True)
+        elif self._reminder:
+            return
+        self._reminder = reminder
         self._msg = text
         self._msg_until = time.time() + 2.0
         self._message_timer.start(2000)
         self.update()
 
     def _clear_message(self):
+        self._reminder = False
         self._msg = ""
         self.update()
 
@@ -152,7 +189,7 @@ class BallWidget(QWidget):
     def _play_yarn(self):
         """立刻玩毛线球（右键菜单触发）——重置调度定时器，保证这段演完整"""
         if self._head_mode:
-            self.show_message("毛线球！")
+            self._interact("yarn")
             return
         self._last_active = time.time()            # 顺手把它从打盹里叫醒
         nxt = self._start_yarn()
@@ -162,7 +199,7 @@ class BallWidget(QWidget):
     def _feed(self):
         """立刻喂它一顿（右键菜单触发）——重置调度定时器，保证这顿饭演完整"""
         if self._head_mode:
-            self.show_message("开饭啦！")
+            self._interact("eat")
             return
         self._last_active = time.time()            # 顺手把它从打盹里叫醒
         nxt = self._start_eat()
@@ -270,10 +307,12 @@ class BallWidget(QWidget):
                 nx = self.x() + self._stroll_dir * 2
             self.move(nx, self.y())
         if self._head_mode:
+            if self._interaction and time.monotonic() - self._interaction_start >= DURATION[self._interaction]:
+                self._finish_interaction()
             if self._blink_t0 is not None and time.monotonic() - self._blink_t0 >= 0.30:
                 self._blink_t0 = None
                 self._blink_timer.start(random.randint(2000, 5500))
-            if self._blink_t0 is None and not self.dragging:
+            if self._blink_t0 is None and not self.dragging and not self._interaction:
                 self._anim.stop()
         self.update()
 
@@ -366,17 +405,28 @@ class BallWidget(QWidget):
         t = self._t
 
         if self._head_mode and not self._head_pix.isNull():
-            # 大头模式：直接贴平滑卡通猫头图（无任何动作）
+            # 只变换猫头和眼皮，气泡、角标和窗口位置固定。
             pm = self._head_pix
             fw = int(w * 0.50)
             fh = int(fw * pm.height() / pm.width())
             ox = (w - fw) // 2
             oy = (h - fh) // 2
-            p.drawPixmap(ox, oy, pm.scaled(fw, fh,
-                        Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            p.save()
+            frac = self._blink_frac()
+            if self._interaction:
+                center = QPointF(ox + fw / 2, oy + fh / 2)
+                progress = min(1., (time.monotonic() - self._interaction_start) / DURATION[self._interaction])
+                dy, angle, frac = pose(self._interaction, progress)
+                p.setRenderHint(QPainter.SmoothPixmapTransform)
+                p.translate(center.x(), center.y() + dy)
+                p.rotate(angle)
+                p.translate(-center)
+                p.drawPixmap(QRectF(ox, oy, fw, fh), pm, QRectF(pm.rect()))
+            else:
+                p.drawPixmap(ox, oy, pm.scaled(fw, fh,
+                             Qt.KeepAspectRatio, Qt.SmoothTransformation))
             # 眨眼：奶油色眼皮沿眼圈椭圆从上往下盖住瞳孔再睁开，
             # 闭眼时沿眼睛下缘画一条深棕弧线
-            frac = self._blink_frac()
             if frac and frac > 0.03 and self._head_eyes:
                 p.setRenderHint(QPainter.Antialiasing)
                 lid = self._head_lid
@@ -386,6 +436,9 @@ class BallWidget(QWidget):
                     ey = oy + fy0 * fh
                     ew = (fx1 - fx0) * fw
                     eh = (fy1 - fy0) * fh
+                    if self._interaction:
+                        eyelid(p, QRectF(ex, ey, ew, eh), frac, lid)
+                        continue
                     lid_y = ey + frac * eh
                     p.save()
                     p.setClipRect(QRectF(0, 0, w, lid_y))
@@ -400,6 +453,9 @@ class BallWidget(QWidget):
                         p.drawArc(QRectF(ex + ew * 0.12, ey + eh * 0.30,
                                          ew * 0.76, eh * 0.62),
                                   0, -180 * 16)
+            p.restore()
+            if self._interaction:
+                draw_prop(p, self._interaction, progress, center)
         else:
             fname, flip = self._pick_frame()
             frame = _frames[fname]                # 帧名 -> 像素矩阵（切勿传名字本身）
@@ -515,6 +571,7 @@ class BallWidget(QWidget):
             p.drawText(rect, Qt.AlignCenter, text)
 
     def hide_pet(self):
+        self._finish_interaction(interrupted=True)
         self.panel.hide()
         self.hide()
         for timer in (self._click_timer, self._blink_timer, self._anim,
@@ -559,6 +616,7 @@ class BallWidget(QWidget):
             if not self.dragging and (event.globalPos() - self._press).manhattanLength() > 6:
                 self._click_timer.stop()
                 self.dragging = True
+                self._finish_interaction(interrupted=True)
                 self._anim.start(33)
                 self.panel.hide()
                 if self._stroll_dir:           # 拖拽覆盖闲逛：先停下
@@ -604,12 +662,14 @@ class BallWidget(QWidget):
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton:
             self._click_timer.stop()
+            self._finish_interaction(interrupted=True)
             self._double_click = True
             self._press = event.globalPos()
             self._drag_off = event.globalPos() - self.pos()
             open_editor()
 
     def contextMenuEvent(self, event):
+        self._click_timer.stop()
         menu = action_menu()
         menu.addAction(menu_icon("book"), "打开编辑器", open_editor)
         menu.addSeparator()

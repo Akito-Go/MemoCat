@@ -54,7 +54,7 @@ class ReminderService:
         summary = f"{len(names)} 条备忘到期"
         details = "、".join(names)
         QApplication.beep()
-        self.cat.show_message(summary)
+        self.cat.show_message(summary, reminder=True)
         self.tray.showMessage(summary, details, QSystemTrayIcon.Information)
         EditorWindow.show_reminders(summary, details)
 

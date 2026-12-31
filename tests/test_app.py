@@ -70,6 +70,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         QTest.mouseClick(self.cat, Qt.LeftButton)
         QTest.qWait(self.app.doubleClickInterval() + 60)
         self.assertTrue(self.cat._msg)
+        self.assertEqual(self.cat._interaction, "pet")
         QTest.mouseDClick(self.cat, Qt.LeftButton)
         window = editor.EditorWindow.instance()
         self.addCleanup(window.close)
@@ -194,7 +195,7 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
 
     def test_drag_drops_outside_head_and_release(self):
         self.cat.show()
-        self.cat._blink_timer.stop()
+        self.cat._play_yarn()
         center = self.cat.rect().center()
         initial = self.cat.pos()
         QTest.mousePress(self.cat, Qt.LeftButton, pos=center)
@@ -205,6 +206,8 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.app.sendEvent(self.cat, event)
         self.assertEqual(self.cat.pos(), initial + delta)
         self.assertTrue(self.cat.dragging)
+        self.assertIsNone(self.cat._interaction)
+        self.assertFalse(self.cat._msg)
         image = self.cat.grab().toImage()
         blue = [x / image.devicePixelRatio() for x in range(image.width())
                 for y in range(image.height())
@@ -217,10 +220,12 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.assertFalse(self.cat._click_timer.isActive())
 
     def test_head_actions_leave_body_timer_idle(self):
-        for action, text in ((self.cat._feed, "开饭啦！"), (self.cat._play_yarn, "毛线球！")):
+        from memocat.interaction import LINES
+        for action, kind in ((self.cat._feed, "eat"), (self.cat._play_yarn, "yarn")):
             action()
-            self.assertEqual(self.cat._msg, text)
+            self.assertIn(self.cat._msg, LINES[kind])
             self.assertFalse(self.cat._act_timer.isActive())
+        self.cat._finish_interaction()
         self.cat._head_mode = False
         self.cat._feed()
         self.assertEqual(self.cat.state, "eat")
@@ -465,3 +470,57 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
             images.append(self.cat.grab().toImage())
         self.assertNotEqual(images[0], images[1])
         self.assertEqual(images[1], images[2])
+
+    def test_interactions_replace_and_return_to_idle(self):
+        from memocat.interaction import DURATION
+        self.cat.show()
+        origin = self.cat.pos()
+        self.cat._start_blink()
+        for kind, duration in DURATION.items():
+            self.cat._interact(kind)
+            first = self.cat._msg
+            self.cat._interact(kind)
+            self.assertNotEqual(first, self.cat._msg)
+            self.assertIsNone(self.cat._blink_t0)
+            self.assertTrue(self.cat._anim.isActive())
+            self.assertFalse(self.cat._blink_timer.isActive())
+            start = self.cat._interaction_start
+            frames = []
+            for fraction in (.35, .65, 1.01):
+                with patch("memocat.pet.time.monotonic", return_value=start + duration * fraction):
+                    self.cat._tick()
+                    frames.append(self.cat.grab().toImage())
+            self.assertNotEqual(frames[0], frames[1])
+            self.assertNotEqual(frames[0], frames[2])
+            self.assertEqual(self.cat.pos(), origin)
+            self.assertIsNone(self.cat._interaction)
+            self.assertFalse(self.cat._anim.isActive())
+            self.assertTrue(self.cat._blink_timer.isActive())
+
+    def test_reminder_interrupts_and_protects_bubble(self):
+        from PyQt5.QtWidgets import QSystemTrayIcon
+        from memocat.app import ReminderService
+        tray = QSystemTrayIcon()
+        service = ReminderService(tray, self.cat)
+        self.cat._feed()
+        self.cat._play_yarn()
+        self.assertEqual(self.cat._interaction, "yarn")
+        self.cat._click_timer.start(100)
+        store.write_doc({"items": [{"id": "a", "remindAt": 1}]})
+        with patch.object(tray, "showMessage"), patch.object(QApplication, "beep"):
+            service.check()
+        self.assertFalse(self.cat._click_timer.isActive())
+        for kind in ("pet", "eat", "yarn"):
+            self.cat._interact(kind)
+            self.assertIsNone(self.cat._interaction)
+            self.assertEqual(self.cat._msg, "1 条备忘到期")
+        self.cat._message_timer.start(10)
+        QTest.qWait(60)
+        self.cat._feed()
+        self.assertEqual(self.cat._interaction, "eat")
+        self.cat.hide_pet()
+        self.assertFalse(self.cat._anim.isActive())
+        self.assertFalse(self.cat._blink_timer.isActive())
+        self.cat.show_pet()
+        self.assertIsNone(self.cat._interaction)
+        self.assertFalse(self.cat._msg)
