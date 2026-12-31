@@ -2,9 +2,10 @@
 """原生备忘录编辑器（新建 / 编辑对话框 + 主窗口）。"""
 import time
 import traceback
+from datetime import datetime
 from functools import lru_cache, wraps
 
-from PyQt5.QtCore import Qt, QSize, QObject, pyqtSignal
+from PyQt5.QtCore import Qt, QSize, QObject, pyqtSignal, QDateTime, QDate, QTime, QTimer, QSignalBlocker
 from PyQt5.QtGui import QPainter, QIcon, QPixmap, QKeySequence
 from PyQt5.QtWidgets import (
     QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea, QFrame,
@@ -18,6 +19,7 @@ from .head import open_head
 from .draw import draw_pixels
 from .style import EDITOR_STYLE, DELETE_STYLE, ChoiceBox, ReminderEdit, Segments, ReminderSwitch, NotePaper
 from .stationery import icon, sticker, peeking_cat, empty_state
+from .timing import Reading, matches_time, read_time
 from .store import DataError, lock, find_item, log, pin_key, read_doc, set_done, toggle_pin, write_doc
 
 
@@ -76,6 +78,71 @@ def _uid():
         s = AL[n % 36] + s
         n //= 36
     return ("m" + s)[-12:]
+
+
+def append_memo(doc, title, category, urgency, reminder):
+    item = {"id": _uid(), "created": int(time.time() * 1000), "done": False, "note": "",
+            "title": title or "（无标题）", "cat": category, "urgency": urgency,
+            "remindAt": reminder, "notified": reminder is None}
+    doc["items"].append(item)
+    return item
+
+
+class TimeHint(QPushButton):
+    """快速记录和新建弹窗共用的可取消提醒预览。"""
+
+    changed = pyqtSignal(object)
+
+    def __init__(self, field):
+        super().__init__()
+        self.field = field
+        self.reading = Reading("")
+        self.ignored = ""
+        self.setAutoDefault(False)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setStyleSheet("""
+            QPushButton {background:#FFF0D9;color:#8B410E;border:1px solid #E4B787;
+                         border-radius:9px;font-size:12px;padding:4px 7px;}
+            QPushButton:hover {background:#FFE0B7;border-color:#BD6B33;}
+            QPushButton:pressed {background:#F6C799;}
+        """)
+        self.hide()
+        self.clicked.connect(self.dismiss)
+        field.textChanged.connect(self.parse)
+
+    def parse(self, text):
+        if self.ignored and text.strip().startswith(self.ignored):
+            return
+        self.ignored = ""
+        value = read_time(text)
+        if value.when and value.prefix == self.reading.prefix:
+            # 修改事项内容时，保持已经预览的绝对时间不变。
+            value = value._replace(when=self.reading.when)
+        self.reading = value
+        if value.when:
+            self.setText(value.when.strftime("提醒  %Y/%m/%d %H:%M  ×"))
+            self.setToolTip("取消识别并保留原文")
+        elif value.warning:
+            self.setText(value.warning + "  ×")
+            self.setToolTip("关闭提示")
+        self.setVisible(bool(value.when or value.warning))
+        self.changed.emit(value.when)
+
+    def dismiss(self):
+        self.ignored = self.reading.prefix or self.field.text().strip()
+        self.reading = Reading("")
+        self.hide()
+        self.changed.emit(None)
+        self.field.setFocus()
+
+    def title(self):
+        return self.reading.title if self.reading.when else self.field.text().strip()
+
+    def current(self):
+        if self.reading.when and self.reading.when <= datetime.now():
+            self.setText("提醒已过期，请重设或取消  ×")
+            return False
+        return True
 
 
 def window_shortcut(window, key, callback):
@@ -172,10 +239,8 @@ class ItemDialog(QDialog):
         self.e_rm.setCalendarPopup(True)
         self.e_rm.setDisplayFormat("yyyy/MM/dd HH:mm")
         if ra is not None:
-            from PyQt5.QtCore import QDateTime
             self.e_rm.setDateTime(QDateTime.fromMSecsSinceEpoch(int(ra)))
         else:
-            from PyQt5.QtCore import QDateTime, QDate, QTime
             self.e_rm.setDateTime(QDateTime(QDate.currentDate().addDays(1), QTime(9, 0)))
         self.e_rm.setEnabled(ra is not None)
         self.e_rm_on.toggled.connect(self.e_rm.setEnabled)
@@ -189,6 +254,14 @@ class ItemDialog(QDialog):
 
         hbtn = QHBoxLayout()
         hbtn.setSpacing(10)
+        self.hint = None
+        if edit_item is None:
+            self.hint = TimeHint(self.e_title)
+            self.hint.changed.connect(self._suggest)
+            self.e_rm_on.toggled.connect(self._manual_time)
+            self.e_rm.dateTimeChanged.connect(self._manual_time)
+            self.e_title.setPlaceholderText("例如：明天下午3点开会")
+            hbtn.addWidget(self.hint)
         hbtn.addStretch(1)
         b_cancel = QPushButton("取消")
         b_cancel.setAutoDefault(False)
@@ -209,6 +282,24 @@ class ItemDialog(QDialog):
         self._initial = self._form_state()
         window_shortcut(self, "Ctrl+W", self.reject)
         b_ok.setToolTip("保存 " + window_shortcut(self, "Ctrl+S", b_ok.click))
+
+    def _suggest(self, when):
+        with QSignalBlocker(self.e_rm_on), QSignalBlocker(self.e_rm):
+            self.e_rm_on.setChecked(when is not None)
+            self.e_rm.setEnabled(when is not None)
+            if when:
+                self.e_rm.setDateTime(QDateTime.fromMSecsSinceEpoch(round(when.timestamp() * 1000)))
+
+    def _manual_time(self):
+        # 用户接管时间后，本次新建不再根据标题覆盖手动设置。
+        if self.hint is not None:
+            self.e_title.textChanged.disconnect(self.hint.parse)
+            self.hint.hide()
+            self.hint = None
+
+    def accept(self):
+        if self.hint is None or self.hint.current():
+            super().accept()
 
     def _form_state(self):
         return (self.e_title.text(), self.e_note.toPlainText(), self.e_cat.currentText(),
@@ -234,21 +325,18 @@ class ItemDialog(QDialog):
 
     def apply(self, doc):
         """把表单写回 doc：新建则 append，编辑则原地更新。返回该 item。"""
-        title = self.e_title.text().strip()
+        title = self.hint.title() if self.hint else self.e_title.text().strip()
         it = self.edit_item
+        category = self.e_cat.currentText()
+        urgency = self.e_u.currentIndex()
+        reminder = self.e_rm.dateTime().toMSecsSinceEpoch() if self.e_rm_on.isChecked() else None
         if it is None:
-            it = {"id": _uid(), "created": int(time.time() * 1000),
-                  "done": False, "notified": True, "note": ""}
-            doc["items"].append(it)
-        it["title"] = title or "（无标题）"
-        it["cat"] = self.e_cat.currentText()
-        it["urgency"] = int(self.e_u.currentIndex())
-        previous = it.get("remindAt")
-        it["remindAt"] = (int(self.e_rm.dateTime().toMSecsSinceEpoch())
-                          if self.e_rm_on.isChecked() else None)
+            it = append_memo(doc, title, category, urgency, reminder)
+        else:
+            if it.get("remindAt") != reminder:
+                it["notified"] = reminder is None or bool(it.get("done"))
+            it.update(title=title or "（无标题）", cat=category, urgency=urgency, remindAt=reminder)
         it["note"] = self.e_note.toPlainText().strip()
-        if previous != it["remindAt"]:
-            it["notified"] = it["remindAt"] is None or bool(it.get("done"))
         # 新建分类落盘
         for c in getattr(self, "_new_cats", []):
             if c not in doc["cats"]:
@@ -309,6 +397,27 @@ class EditorWindow(QWidget):
         head.addWidget(b_add)
         root.addLayout(head)
 
+        search = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜索标题或备注")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.refresh)
+        search.addWidget(self.search, 1)
+        window_shortcut(self, "Ctrl+F", self.search.setFocus)
+        self.f_time = ChoiceBox()
+        self.f_time.addItems(["全部时间", "今天提醒", "已逾期", "未来七天"])
+        self.f_time.setFixedWidth(132)
+        self.f_time.currentIndexChanged.connect(self.refresh)
+        search.addWidget(self.f_time)
+        clear = QPushButton("清除筛选")
+        clear.setObjectName("ghost")
+        clear.setCursor(Qt.PointingHandCursor)
+        clear.clicked.connect(self.clear_filters)
+        search.addWidget(clear)
+        root.addLayout(search)
+        self._time_refresh = QTimer(self)
+        self._time_refresh.timeout.connect(self._refresh_if_visible)
+
         fil = QHBoxLayout()
         fil.setSpacing(8)
         self.f_cat = ChoiceBox()
@@ -343,6 +452,15 @@ class EditorWindow(QWidget):
         self.tip_lbl.setTextFormat(Qt.PlainText)
         self._read_failed = False
         completion().refreshed.connect(self._refresh_if_visible)
+        self.refresh()
+
+    def clear_filters(self):
+        with QSignalBlocker(self.search), QSignalBlocker(self.f_time), \
+                QSignalBlocker(self.f_cat), QSignalBlocker(self.f_state):
+            self.search.clear()
+            self.f_time.setCurrentIndex(0)
+            self.f_cat.setCurrentIndex(0)
+            self.f_state.setCurrentIndex(0)
         self.refresh()
 
     # ---- 数据操作
@@ -437,8 +555,17 @@ class EditorWindow(QWidget):
 
         cat = self.f_cat.currentText()
         state = self.f_state.currentIndex()      # 0 未完成 1 已完成 2 全部
+        query = self.search.text().strip().casefold()
+        period = self.f_time.currentIndex()
+        moment = datetime.now()
+        if period and not self._time_refresh.isActive():
+            self._time_refresh.start(30000)
+        elif not period:
+            self._time_refresh.stop()
         rows = [i for i in items
                 if (state == 2 or bool(i.get("done")) == (state == 1))
+                and matches_time(i, period, moment)
+                and (not query or any(query in str(i.get(k, "")).casefold() for k in ("title", "note")))
                 and (cat == "全部分类" or str(i.get("cat", "")) == cat)]
         rows.sort(key=pin_key)
 
@@ -454,7 +581,7 @@ class EditorWindow(QWidget):
                 w.deleteLater()
         if not rows:
             e = empty_state("暂无符合条件的备忘" if items else "今天没有待办啦～",
-                            "试试切换分类或状态" if items else "点击右上角「新建」记一条")
+                            "试试清除筛选或更换关键词" if items else "点击右上角「新建」记一条")
             self.list_lay.addStretch(1)
             self.list_lay.addWidget(e)
             self.list_lay.addStretch(1)

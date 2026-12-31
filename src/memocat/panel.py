@@ -2,18 +2,18 @@
 """悬停弹出的备忘录浏览面板。"""
 import time
 
-from PyQt5.QtCore import Qt, QTimer, QRectF, QSettings, QSize
+from PyQt5.QtCore import Qt, QEvent, QTimer, QRectF, QSettings, QSize
 from PyQt5.QtGui import QColor, QPainter, QCursor, QTransform
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QLabel, QVBoxLayout, QHBoxLayout, QScrollArea,
-    QFrame, QPushButton, QSizePolicy,
+    QFrame, QPushButton, QSizePolicy, QLineEdit,
 )
 
 from .config import PANEL_W, PANEL_H, NOTE_PAD, U_NAMES, U_COLORS
 from .style import EDITOR_STYLE, action_menu, menu_icon
 from .stationery import artwork, sticker, empty_state, icon
-from .editor import completion, guard_data, open_editor
-from .store import DataError, find_item, pin_key, read_doc, toggle_pin
+from .editor import TimeHint, append_memo, completion, guard_data, open_editor
+from .store import DataError, find_item, pin_key, read_doc, toggle_pin, write_doc, lock
 
 
 EAR_SPACE = 16
@@ -117,6 +117,22 @@ class PanelWidget(QWidget):
         self.scroll.setWidget(inner)
         root.addWidget(self.scroll)
 
+        quick_row = QHBoxLayout()
+        self.quick = QLineEdit()
+        self.quick.setPlaceholderText("随手记一条，回车保存")
+        self.quick.setAccessibleName("快速记录")
+        self.quick.setToolTip("例如：10分钟后喝水")
+        self.quick.setFocusPolicy(Qt.ClickFocus)
+        self.quick.installEventFilter(self)
+        self.quick.returnPressed.connect(self._save_quick)
+        quick_row.addWidget(self.quick, 1)
+        save = QPushButton("记下")
+        save.setObjectName("primary")
+        save.setCursor(Qt.PointingHandCursor)
+        save.clicked.connect(self._save_quick)
+        quick_row.addWidget(save)
+        root.addLayout(quick_row)
+
         # 底部工具行：隐藏已完成事项的开关（标题栏放不下，放这里不挤）
         foot = QHBoxLayout()
         foot.setContentsMargins(2, 0, 2, 0)
@@ -129,9 +145,42 @@ class PanelWidget(QWidget):
         self.b_hide.clicked.connect(self._toggle_hide_done)
         foot.addWidget(self.b_hide)
         foot.addStretch(1)
-        foot.addWidget(sticker("paw", 16, "#F8A274"), 0, Qt.AlignTop)
-        foot.addWidget(sticker("paw", 16, "#F8A274"), 0, Qt.AlignBottom)
+        self.hint = TimeHint(self.quick)
+        foot.addWidget(self.hint)
+        paw = sticker("paw", 16, "#F8A274")
+        foot.addWidget(paw)
+        self.hint.changed.connect(lambda _: paw.setVisible(self.hint.isHidden()))
         root.addLayout(foot)
+
+    def eventFilter(self, obj, event):
+        if obj is self.quick:
+            if event.type() == QEvent.FocusIn:
+                self.cancel_hide()
+            elif event.type() == QEvent.FocusOut and not self.underMouse():
+                self.schedule_hide()
+            elif event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+                self.quick.clearFocus()
+                self.hide()
+                return True
+        return super().eventFilter(obj, event)
+
+    @guard_data
+    def _save_quick(self):
+        title = self.hint.title()
+        if not title or not self.hint.current():
+            return
+        when = self.hint.reading.when
+        reminder = round(when.timestamp() * 1000) if when else None
+        with lock:
+            doc = read_doc()
+            append_memo(doc, title, doc["cats"][0], 2, reminder)
+            write_doc(doc)
+        self.quick.clear()
+        self.quick.clearFocus()
+        completion().added.emit()
+        completion().refreshed.emit()
+        if not self.underMouse():
+            self.schedule_hide()
 
     def _open_editor(self):
         open_editor()
@@ -156,7 +205,7 @@ class PanelWidget(QWidget):
         self._init_ui()
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
-        self._hide_timer.timeout.connect(self.hide)
+        self._hide_timer.timeout.connect(self._hide_if_idle)
         self._poll = QTimer(self)
         self._poll.timeout.connect(lambda: self.isVisible() and self.refresh())
         self._poll.start(2000)
@@ -190,8 +239,10 @@ class PanelWidget(QWidget):
         layout = self.card.layout()
         margins = layout.contentsMargins()
         width = self.card.contentsRect().width() - margins.left() - margins.right()
-        fixed = (2 * self.card.frameWidth() + margins.top() + margins.bottom() + 2 * layout.spacing()
-                 + layout.itemAt(0).sizeHint().height() + layout.itemAt(2).sizeHint().height())
+        fixed = (2 * self.card.frameWidth() + margins.top() + margins.bottom()
+                 + (layout.count() - 1) * layout.spacing()
+                 + sum(layout.itemAt(i).sizeHint().height() for i in range(layout.count())
+                       if layout.itemAt(i).widget() is not self.scroll))
         content = max(self.list_lay.heightForWidth(width), self.list_lay.minimumSize().height())
         height = min(PANEL_H - EAR_SPACE, fixed + max(44, content))
         ball = self._anchor
@@ -210,6 +261,10 @@ class PanelWidget(QWidget):
 
     def cancel_hide(self):
         self._hide_timer.stop()
+
+    def _hide_if_idle(self):
+        if not self._menu_open and not self.quick.hasFocus():
+            self.hide()
 
     def schedule_hide(self):
         if getattr(self, "_menu_open", False):
@@ -283,7 +338,7 @@ class PanelWidget(QWidget):
                 w.deleteLater()
         if not rows:
             hint = ("已隐藏 %d 条已完成事项" % len(done) if done
-                    else "双击小猫，记下新鲜事")
+                    else "在下方记一条，或双击小猫打开编辑器")
             empty = empty_state("今天没有待办啦～", hint)
             self.list_lay.addWidget(empty)
             empty.show()

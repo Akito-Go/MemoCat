@@ -36,8 +36,7 @@ class ReminderService:
         open_editor()
         window = EditorWindow._inst
         if window is not None:
-            window.f_cat.setCurrentIndex(0)
-            window.f_state.setCurrentIndex(0)
+            window.clear_filters()
 
     def check(self):
         try:

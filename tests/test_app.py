@@ -123,6 +123,12 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
             store.write_doc({"items": [{"id": "c", "title": "丙", "remindAt": 123}]})
             service.check()
             self.assertIn("丙", window.tip_lbl.toolTip())
+            window.search.setText("不匹配")
+            window.f_time.setCurrentIndex(3)
+            tray.messageClicked.emit()
+            self.assertEqual(window.search.text(), "")
+            self.assertEqual(window.f_time.currentIndex(), 0)
+            self.assertEqual(window.list_lay.itemAt(0).widget().objectName(), "memo")
             window.close()
             store.write_doc({"items": [{"id": "d", "title": "丁", "remindAt": 123}]})
             service.check()
@@ -438,6 +444,112 @@ assert "head_0" in widget.FRAMES and "eat_0" in widget.FRAMES
         self.assertEqual(reopened.e_u.currentIndex(), 1)
         reopened.e_rm_on.click()
         self.assertIsNone(reopened.apply({})["remindAt"])
+
+    def test_quick_input_round_trip(self):
+        from datetime import datetime, timedelta
+        store.write_doc({"cats": ["生活", "其他"], "items": []})
+        window = editor.EditorWindow()
+        self.addCleanup(window.close)
+        window.show()
+        self.cat.show()
+        self.panel.popup_at(self.cat)
+        field = self.panel.quick
+        self.panel.activateWindow()
+        QTest.qWait(50)
+        QTest.mouseClick(field, Qt.LeftButton)
+        field.setText("明天下午3点开会")
+        self.panel.schedule_hide()
+        QTest.qWait(400)
+        self.assertTrue(self.panel.isVisible())
+        self.assertTrue(self.panel.hint.isVisible())
+        QTest.keyClick(field, Qt.Key_Return)
+        item = store.read_doc()["items"][0]
+        self.assertEqual((item["cat"], item["urgency"], item["title"]), ("生活", 2, "开会"))
+        tomorrow = (datetime.now() + timedelta(days=1)).replace(hour=15, minute=0, second=0, microsecond=0)
+        self.assertEqual(item["remindAt"], int(tomorrow.timestamp() * 1000))
+        self.assertFalse(item["notified"])
+        self.assertFalse(field.text())
+        self.assertEqual(window.stat_lbl.text(), "1 条待办 · 0 条完成")
+        self.assertEqual(self.cat._urgent, 1)
+        self.assertEqual(self.cat._interaction, "added")
+        field.setText("10分钟后喝水")
+        self.panel.hint.click()
+        QTest.keyClick(field, Qt.Key_Return)
+        second = store.read_doc()["items"][1]
+        self.assertEqual(second["title"], "10分钟后喝水")
+        self.assertIsNone(second["remindAt"])
+        field.setText("   ")
+        QTest.keyClick(field, Qt.Key_Return)
+        self.assertEqual(len(store.read_doc()["items"]), 2)
+
+    def test_quick_input_failure_preserves_draft(self):
+        self.panel.popup_at(self.cat)
+        field = self.panel.quick
+        field.setText("半小时后取快递")
+        with patch.object(store.os, "replace", side_effect=OSError), \
+                patch.object(editor.QMessageBox, "warning") as warn:
+            QTest.keyClick(field, Qt.Key_Return)
+            warn.assert_called_once()
+        self.assertEqual(field.text(), "半小时后取快递")
+        self.assertFalse(self.cat._interaction)
+        self.panel.hide()
+        self.panel.popup_at(self.cat)
+        self.assertEqual(field.text(), "半小时后取快递")
+        self.assertTrue(self.panel.hint.isVisible())
+
+    def test_new_item_time_preview(self):
+        dialog = editor.ItemDialog(["工作"])
+        self.addCleanup(dialog.accept)
+        dialog.show()
+        dialog.e_title.setText("明早9点交报告")
+        self.assertTrue(dialog.e_rm_on.isChecked())
+        self.assertEqual(dialog.e_rm.dateTime().time().hour(), 9)
+        self.assertEqual(dialog.apply({"items": []})["title"], "交报告")
+        dialog.hint.click()
+        self.assertFalse(dialog.e_rm_on.isChecked())
+        self.assertEqual(dialog.apply({"items": []})["title"], "明早9点交报告")
+        dialog.e_title.setText("明天下午3点开会")
+        dialog.e_rm.setDateTime(dialog.e_rm.dateTime().addSecs(3600))
+        manual = dialog.e_rm.dateTime()
+        dialog.e_title.setText("明天下午5点调整会议")
+        self.assertEqual(dialog.e_rm.dateTime(), manual)
+        item = dialog.apply({"items": []})
+        self.assertEqual(item["remindAt"], manual.toMSecsSinceEpoch())
+        existing = editor.ItemDialog(["工作"], item)
+        self.addCleanup(existing.accept)
+        existing.e_title.setText("10分钟后喝水")
+        self.assertEqual(existing.apply({})["remindAt"], item["remindAt"])
+        self.assertEqual(existing.e_rm.dateTime(), manual)
+
+    def test_search_and_time_filter(self):
+        import time
+        now = int(time.time() * 1000)
+        store.write_doc({"cats": ["生活", "工作"], "items": [
+            {"id": "1", "title": "开会", "note": "MemoCat", "cat": "工作", "remindAt": now - 60000},
+            {"id": "2", "title": "MemoCat 部署", "cat": "生活", "remindAt": now + 86400000},
+            {"id": "3", "title": "无提醒", "cat": "工作"},
+            {"id": "4", "title": "开会", "done": True, "remindAt": now - 60000}]})
+        window = editor.EditorWindow()
+        self.addCleanup(window.close)
+        window.show()
+        def count():
+            return window.list_lay.count() - 1
+        window.search.setText("memocat")
+        self.assertEqual(count(), 2)
+        window.f_cat.setCurrentText("工作")
+        window.f_time.setCurrentIndex(2)
+        self.assertEqual(count(), 1)
+        window.clear_filters()
+        self.assertEqual(count(), 3)
+        window.f_time.setCurrentIndex(3)
+        self.assertEqual(count(), 1)
+        window.f_state.setCurrentIndex(2)
+        window.f_time.setCurrentIndex(2)
+        self.assertEqual(count(), 1)
+        window.clear_filters()
+        self.assertFalse(window.search.text())
+        self.assertEqual(window.f_state.currentIndex(), 0)
+        self.assertEqual(count(), 3)
 
     def test_editor_filter_and_icon_actions(self):
         store.write_doc({"items": [{"id": "one", "title": "核对"}]})
